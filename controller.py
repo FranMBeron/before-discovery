@@ -289,7 +289,7 @@ def measured_cycle(seed=42):
         row, observation = _trial(job, request, image)
         rows.append(row)
         scores[job["workspace"]] = score(rules, row["report"], observation, replay)
-    return dict(header, preparation=prep, rows=rows, rows_sha256=digest(rows),
+    return dict(header, preparation=prep, preparation_sha256=digest(prep), rows=rows, rows_sha256=digest(rows),
                 summary=aggregate(plan["assignments"], scores))
 
 
@@ -319,7 +319,8 @@ def _verify_row(row, job, common):
     worker = row["worker_cpu_seconds"]
     status = row["status"]
     if (type(dispatched) is not bool or not _seconds(row["controller_cpu_seconds"])
-            or not _seconds(row["wall_seconds"]) or (worker is not None and not _seconds(worker))
+            or not _seconds(row["wall_seconds"]) or row["wall_seconds"] == 0
+            or (worker is not None and not _seconds(worker))
             or (not dispatched and worker != 0)
             or status not in ("ok", "timeout", "crash", "budget_exhausted", "rejected")):
         raise ValueError("invalid measured event")
@@ -338,7 +339,13 @@ def _verify_row(row, job, common):
     elif "cpu_seconds" in exceeded:
         if status != "budget_exhausted":
             raise ValueError("CPU overrun not recorded")
-    elif row["report"] is not None and status != "ok":
+    elif status == "budget_exhausted" and (observation["metrics"]["cpu_seconds"] is None
+                                          or observation["metrics"]["cpu_seconds"] < common["limits"]["cpu_seconds"]):
+        raise ValueError("unsubstantiated budget exhaustion")
+    elif status == "timeout" and not dispatched and row["wall_seconds"] < common["limits"]["wall_seconds"]:
+        raise ValueError("unsubstantiated pre-launch timeout")
+    elif row["report"] is not None and status not in ("ok", "crash"):
+        # Temporary workspace cleanup can fail after receipt validation.
         raise ValueError("unexpected report for a failed worker")
     return observation
 
@@ -365,13 +372,19 @@ def verify_measured(snapshot, seed=42):
             raise ValueError("missing assigned worker rows")
         scores = {}
         sessions = set()
+        states = set()
         for job, row in zip(jobs, rows):
             observation = _verify_row(row, job, common)
             if row["session"] in sessions:
                 raise ValueError("repeated session")
             sessions.add(row["session"])
+            if row["state_sha256"] is not None:
+                if row["state_sha256"] in states:
+                    raise ValueError("checkpoint reused across sessions")
+                states.add(row["state_sha256"])
             scores[job["workspace"]] = score(rules, row["report"], observation, replay)
-        expected = dict(header, preparation=prep, rows=rows, rows_sha256=digest(rows),
+        expected = dict(header, preparation=prep, preparation_sha256=digest(prep),
+                        rows=rows, rows_sha256=digest(rows),
                         summary=aggregate(jobs, scores))
         if digest(expected) != digest(snapshot):
             raise ValueError("inconsistent measured snapshot")
