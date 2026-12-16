@@ -127,7 +127,7 @@ impl<'a> Slot<'a> {
         Ok(action)
     }
 
-    fn invoke(&self, request: &V, controls: &Controls<'_>) -> Result<V> {
+    fn invoke(&self, request: &V, controls: &Controls<'_>, clock: &Meter) -> Result<V> {
         let payload = &request["payload"];
         match request["kind"].as_str() {
             Some("setup") => {
@@ -135,14 +135,16 @@ impl<'a> Slot<'a> {
                 Ok(obj([("data_bytes", self.scene.raw.len().into())]))
             }
             Some("provider" | "retry") => {
-                transport::turn_with(controls.transport, self.spec, self.turn(request)?, controls.cancel)
+                transport::turn_until(controls.transport, self.spec, self.turn(request)?,
+                                      controls.cancel, clock.deadline(&request["hold"])?)
             }
             Some("coding") => {
                 let receipt = self.project_result(payload)?;
                 if is_write(payload) { self.private.publish(&receipt)?; }
                 Ok(receipt)
             }
-            Some("tool") => self.scene.observe(&self.validate(payload)?),
+            Some("tool") => self.scene.observe(&self.validate(payload)?, controls.cancel,
+                                                 clock.deadline(&request["hold"])?),
             Some("control") => Ok(obj([("accepted", true.into())])),
             _ => Err("invalid dispatch".into()),
         }
@@ -321,7 +323,7 @@ impl<'a> Slot<'a> {
                 self.status = Some("pending".into());
                 break;
             }
-            let result = match self.invoke(&request, controls) {
+            let result = match self.invoke(&request, controls, &clock) {
                 Ok(result) => result,
                 Err(_) => { self.status = Some("pending".into()); break; }
             };

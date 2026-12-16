@@ -581,6 +581,12 @@ impl Meter {
 
     /// Sticky cancellation for synchronous calls or worker polling loops.
     /// An absent measurement blocks dispatch.
+    pub(crate) fn deadline(&self, hold: &V) -> Check<Instant> {
+        let ns = Resources::read(hold)?.0[WALL] as u64;
+        self.start.wall.checked_add(std::time::Duration::from_nanos(ns))
+            .ok_or_else(|| "unrepresentable deadline".into())
+    }
+
     pub fn expired(&self, hold: &V) -> bool {
         if self.stopped.load(Ordering::Acquire) {
             return true;

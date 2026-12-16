@@ -11,4 +11,4 @@ mod science;
 mod slot;
 mod workspace;
 
-pub use controller::{execute, prepare, Controls, Mode};
+pub use controller::{execute, prepare, prepare_with, Controls, Mode};

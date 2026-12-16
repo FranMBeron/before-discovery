@@ -28,14 +28,30 @@ pub struct Controls<'a> {
     pub cancel: &'a AtomicBool,
     pub checkpoint: &'a dyn Fn(&str, usize, &str),
     pub(crate) transport: &'a dyn transport::Transport,
+    channel: V,
 }
 
 impl<'a> Controls<'a> {
     pub fn new(cancel: &'a AtomicBool) -> Self {
         Self {
             trace: false, deny_dispatch: false, cancel, checkpoint: &|_, _, _| {},
-            transport: &transport::Fixture,
+            transport: &transport::Fixture, channel: "bd-rust/_fixture".into(),
         }
+    }
+
+    /// A trusted library host can supply its own disposable test channel.
+    /// Its type and source commitment are frozen in addition to the protocol.
+    /// Campaign files can never select a callback.
+    pub fn with_fixture<T: transport::Transport>(
+        mut self, fixture: &'a T, source: &[u8],
+    ) -> Result<Self> {
+        if source.is_empty() { return Err("missing fixture source".into()); }
+        self.transport = fixture;
+        self.channel = obj([
+            ("type", std::any::type_name::<T>().into()),
+            ("source", sha256(source).into()),
+        ]);
+        Ok(self)
     }
 }
 
@@ -51,7 +67,7 @@ fn sources() -> V {
                "json.rs", "json/hash.rs", "../Cargo.toml", "../../Cargo.toml", "../../Cargo.lock")
 }
 
-fn freeze(seed: u32, adverse: bool, strategy: &str, nonce: &str) -> Result<(V, Vec<Scene>)> {
+fn freeze(seed: u32, adverse: bool, strategy: &str, nonce: &str, channel: &V) -> Result<(V, Vec<Scene>)> {
     let spec = transport::identity(strategy)?;
     transport::validate_identity(&spec)?;
     let scenes = (0..6).map(|block| Scene::generate(seed, block)).collect::<Result<Vec<_>>>()?;
@@ -65,7 +81,7 @@ fn freeze(seed: u32, adverse: bool, strategy: &str, nonce: &str) -> Result<(V, V
     ]);
     let manifest = obj([
         ("schema", "offline-investigation.rust.v1".into()), ("nonce", nonce.into()),
-        ("seed", seed.into()), ("adverse", adverse.into()), ("provider", spec),
+        ("seed", seed.into()), ("adverse", adverse.into()), ("provider", spec), ("channel", channel.clone()),
         ("brief", BRIEF.into()), ("steps", policy::MAX_STEPS.into()), ("limits", limits),
         ("interfaces", interfaces), ("sources", sources()), ("science", science::sources()),
         ("generated_fields", digest(&arr(descriptions)).into()),
@@ -87,11 +103,17 @@ fn journals(root: &Path, manifest: &V, pin: &str, create: bool) -> Result<(Vec<J
 
 /// Allocate every authority before issuing the external manifest pin.
 pub fn prepare(root: &Path, seed: u32, adverse: bool, strategy: &str) -> Result<String> {
+    let cancel = AtomicBool::new(false);
+    prepare_with(root, seed, adverse, strategy, &Controls::new(&cancel))
+}
+
+pub fn prepare_with(root: &Path, seed: u32, adverse: bool, strategy: &str,
+                    controls: &Controls<'_>) -> Result<String> {
     let mut bytes = [0_u8; 16];
     File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut bytes))
         .map_err(|e| e.to_string())?;
     let nonce: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    let (manifest, _) = freeze(seed, adverse, strategy, &nonce)?;
+    let (manifest, _) = freeze(seed, adverse, strategy, &nonce, &controls.channel)?;
     let pin = digest(&manifest);
     workspace::create(root)?;
     let _guard = journal::lock(root)?;
@@ -136,7 +158,7 @@ pub fn execute(root: &Path, pin: &str, mode: Mode, controls: &Controls<'_>) -> R
     let (manifest, scenes) = freeze(
         seed, stored["adverse"].as_bool().ok_or("bad fault profile")?,
         stored["provider"]["strategy"].as_str().ok_or("bad strategy")?,
-        stored["nonce"].as_str().ok_or("bad nonce")?,
+        stored["nonce"].as_str().ok_or("bad nonce")?, &controls.channel,
     )?;
     if digest(&manifest) != pin { return Err("frozen implementation or plan drift".into()); }
     let (mut journals, mut publication) = journals(root, &manifest, pin, false)?;
@@ -158,6 +180,9 @@ pub fn execute(root: &Path, pin: &str, mode: Mode, controls: &Controls<'_>) -> R
         || (mode == Mode::Verify && !published) || (controls.deny_dispatch && !sealed)
     {
         return Err("inconsistent publication or incomplete replay".into());
+    }
+    if !sealed && controls.channel.as_str().is_some() {
+        transport::fixture_executable()?;
     }
     let mut slots = Vec::new();
     for (job, journal) in jobs.iter().zip(&mut journals) {

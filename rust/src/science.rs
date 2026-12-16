@@ -5,6 +5,7 @@ use crate::policy::Action;
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::thread;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const BRIDGE: &str = include_str!("../science.py");
@@ -32,12 +33,19 @@ pub(crate) fn sources() -> V {
 
 impl Key {
     fn invoke(self, method: &str, args: V) -> Result<V> {
+        self.invoke_until(method, args, &AtomicBool::new(false), Instant::now() + Duration::from_secs(5))
+    }
+
+    fn invoke_until(self, method: &str, args: V, cancel: &AtomicBool, end: Instant) -> Result<V> {
+        let deadline = end.min(Instant::now() + Duration::from_secs(5));
+        let active = || !cancel.load(Ordering::Acquire) && Instant::now() < deadline;
         let body = obj([
             ("seed", self.seed.into()), ("block", self.block.into()),
             ("method", method.into()), ("args", args),
         ]).to_string();
         if body.len() > MAX_INPUT { return Err("oversized science request".into()); }
         let pins = sources();
+        if !active() { return Err("science operation cancelled".into()); }
         let mut child = Command::new("/usr/bin/python3")
             .args(["-ISB", "-X", "pycache_prefix=/dev/null", "-c", BRIDGE])
             .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
@@ -53,11 +61,10 @@ impl Key {
             let mut buffer = Vec::new();
             output.take(LIMIT + 1).read_to_end(&mut buffer).map(|_| buffer)
         });
-        let start = Instant::now();
         let success = loop {
             match child.try_wait() {
                 Ok(Some(status)) => break status.success(),
-                Ok(None) if start.elapsed() < Duration::from_secs(5) => {
+                Ok(None) if active() => {
                     thread::sleep(Duration::from_millis(2));
                 }
                 _ => {
@@ -98,8 +105,8 @@ impl Scene {
         Ok(Self { key, raw, description })
     }
 
-    pub fn observe(&self, action: &Action) -> Result<V> {
-        self.key.invoke("observe", action.measurement().ok_or("measurement required")?)
+    pub fn observe(&self, action: &Action, cancel: &AtomicBool, deadline: Instant) -> Result<V> {
+        self.key.invoke_until("observe", action.measurement().ok_or("measurement required")?, cancel, deadline)
     }
 
     pub fn replay(&self, action: &Action, actual: &V) -> Result<V> {

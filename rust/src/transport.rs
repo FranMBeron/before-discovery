@@ -256,6 +256,14 @@ pub fn validate_receipt(
 /// a public view and opaque commitment, never another session or grant.
 pub trait Transport {
     fn dispatch(&self, prompt: &str, options: &V, cancel: &AtomicBool) -> Result<Vec<u8>, String>;
+
+    fn dispatch_until(&self, prompt: &str, options: &V, cancel: &AtomicBool,
+                      deadline: Instant) -> Result<Vec<u8>, String> {
+        if Instant::now() >= deadline { return Err("fixture timeout".into()); }
+        let reply = self.dispatch(prompt, options, cancel)?;
+        if Instant::now() >= deadline { return Err("fixture timeout".into()); }
+        Ok(reply)
+    }
 }
 
 pub struct Fixture;
@@ -263,9 +271,16 @@ pub struct Fixture;
 pub fn turn_with(
     transport: &dyn Transport, spec: &V, call: Turn<'_>, cancel: &AtomicBool,
 ) -> Result<V, String> {
+    turn_until(transport, spec, call, cancel, Instant::now() + TIMEOUT)
+}
+
+pub(crate) fn turn_until(
+    transport: &dyn Transport, spec: &V, call: Turn<'_>, cancel: &AtomicBool, deadline: Instant,
+) -> Result<V, String> {
     let request = call.prepare(spec)?;
     check_cancel(cancel)?;
-    let output = transport.dispatch(&request.prompt, &request.options, cancel)?;
+    let limit = deadline.min(Instant::now() + TIMEOUT);
+    let output = transport.dispatch_until(&request.prompt, &request.options, cancel, limit)?;
     check_cancel(cancel)?;
     if output.len() > WIRE - PROMPT {
         return Err("fixture output overflow".into());
@@ -375,9 +390,21 @@ fn exchange(
     Ok(bytes)
 }
 
+pub(crate) fn fixture_executable() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(io_error)?.canonicalize().map_err(io_error)?;
+    if exe.file_name().and_then(|name| name.to_str()) != Some("bd-rust") {
+        return Err("fixture transport requires bd-rust or an explicitly pinned test double".into());
+    }
+    Ok(exe)
+}
+
 impl Transport for Fixture {
     fn dispatch(&self, prompt: &str, options: &V, cancel: &AtomicBool) -> Result<Vec<u8>, String> {
-        let deadline = Instant::now() + TIMEOUT;
+        self.dispatch_until(prompt, options, cancel, Instant::now() + TIMEOUT)
+    }
+
+    fn dispatch_until(&self, prompt: &str, options: &V, cancel: &AtomicBool,
+                      deadline: Instant) -> Result<Vec<u8>, String> {
         check_cancel(cancel)?;
         bounded(options, 1024)?;
         let args = options.to_string();
@@ -387,10 +414,8 @@ impl Transport for Fixture {
         }
         // A library host must supply its own in-memory double. Only re-enter
         // the trusted, locally built CLI, never an arbitrary parent program.
-        let exe = std::env::current_exe().map_err(io_error)?.canonicalize().map_err(io_error)?;
-        if exe.file_name().and_then(|name| name.to_str()) != Some("bd-rust") {
-            return Err("fixture transport requires the bd-rust binary".into());
-        }
+        let exe = fixture_executable()?;
+        if Instant::now() >= deadline { return Err("fixture timeout".into()); }
         let dir = PrivateDir::create()?;
         let mut command = Command::new(exe);
         command.arg("_fixture").arg(args).current_dir(&dir.0).env_clear()
