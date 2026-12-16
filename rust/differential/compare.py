@@ -56,6 +56,70 @@ def invoke(command, cwd, tmp, expected=0):
     return process.stdout
 
 
+def verify_commitments(root, pin, trace):
+    """Check per-run commitments before removing random session and grant IDs."""
+    manifest = decode((root / "manifest.json").read_bytes())
+    require(digest(manifest) == pin, "manifest pin drift")
+    for key in ("assignments", "limits"):
+        require(encode(manifest[key]) == encode(trace[key]), f"unbound {key}")
+    report = trace["report"]
+    require(report["statistics"]["plan_sha256"] == digest(manifest["preregistration"]),
+            "unbound statistical plan")
+    for job, slot, row in zip(trace["assignments"], trace["slots"], report["trials"]):
+        session = job["session"]
+        require(session == digest([manifest["nonce"], job["index"]]), "unbound session")
+        state = decode((root / "records" / session).read_bytes())
+        outcome = state["outcome"]
+        require(encode(state["binding"]) == encode(dict(manifest=pin, job=job))
+                and encode(state["records"]) == encode(slot["records"])
+                and outcome["status"] == slot["status"]
+                and encode(outcome["observed"]) == encode(row["observed"])
+                and outcome["runtime"] == (digest(slot["memory"]) if job["arm"] == "C" else None)
+                and row["evidence"] == digest([slot["records"], outcome]), "unbound trial evidence")
+        verify_requests(manifest["provider"], pin, job, slot["records"])
+        verify_host_totals(slot["records"], outcome["overhead"], row, trace["limits"])
+
+
+def verify_host_totals(records, overhead, row, limits):
+    require(not any(counters(overhead, limits).values()), "unexpected logical overhead")
+    samples = [r["receipt"]["usage"] for r in records if r["receipt"] is not None]
+    observed = row["observed"]
+    for key in ("wall_seconds", "cpu_seconds"):
+        spent = math.fsum(s[key] for s in samples)
+        require(abs(spent + overhead[key] - observed[key]) <= 1e-9, f"unreconciled {key}")
+        if key == "wall_seconds" and row["success"]:
+            require(abs(row["time_to_valid"] - spent) <= 1e-9, "incorrect delivery time")
+    peak = max(s["memory_bytes"] for s in samples + [overhead])
+    require(observed["memory_bytes"] == peak, "unreconciled peak RSS")
+
+
+def verify_requests(provider, pin, job, records):
+    scenario = job["scenario"]
+    if scenario in ("missing_result", "missing_replay"):
+        scenario = None
+    for i, record in enumerate(records):
+        req = record["request"]
+        action = digest([pin, job["session"], i, req["kind"], req["payload"], req["retry_of"]])
+        require(req["action"] == action, "unbound grant")
+        if req["kind"] not in ("provider", "retry") or record["receipt"] is None:
+            continue
+        observed = record["receipt"]["result"]["transport"]["observed"]
+        expected = dict(settings=provider["settings"], strategy=provider["strategy"],
+                        cli_sha256=provider["cli_sha256"], policy_sha256=provider["policy_sha256"],
+                        context_sha256=digest(req["payload"]))
+        expected["request_sha256"] = digest(dict(
+            provider=provider, action_id=action, session=job["session"],
+            context_sha256=expected["context_sha256"], scenario=scenario, retry_of=req["retry_of"]))
+        require(encode(observed) == encode(expected), "unbound provider request")
+
+
+def verify_host_hold(hold, limits, samples):
+    require(hold["memory_bytes"] == limits["memory_bytes"], "wrong peak hold")
+    for key in ("wall_seconds", "cpu_seconds"):
+        spent = math.fsum(s[key] for s in samples)
+        require(abs(spent + hold[key] - limits[key]) <= 1e-9, f"wrong remaining {key} hold")
+
+
 def python_cycle(source, path, seed, adverse):
     def call(phase, stop=-1):
         args = [sys.executable, "-ISB", HERE / "oracle.py", path, str(seed), str(int(adverse)), phase, str(stop)]
@@ -71,7 +135,9 @@ def python_cycle(source, path, seed, adverse):
     elapsed = monotonic() - started
     audit = decode(call("audit"))
     require(audit["reopens"] == audit["independent_replays"] == 2, "incomplete Python replay")
-    return decode(call("collect")), elapsed
+    trace = decode(call("collect"))
+    verify_commitments(path / "cycle", (path / "pin").read_text(), trace)
+    return trace, elapsed
 
 
 def native_cycle(path, seed, adverse):
@@ -111,6 +177,7 @@ def native_cycle(path, seed, adverse):
         else:
             result = decode(call(mode, *args, "--deny-dispatch"))
         require(encode(report) == encode(result), "native replay changed the sealed report")
+    verify_commitments(root, pin, restored)
     return restored, elapsed
 
 
@@ -167,6 +234,7 @@ def records_for(slot, job, row, limits, seen):
                 "retry outside its claim")
         planning = kind in ("provider", "retry")
         hold = counters(req["hold"], limits)
+        verify_host_hold(req["hold"], limits, samples)
         item = dict(kind=kind, stage=record["stage"], hold=hold, retry_of=i - 1 if retry else None,
                     request=digest(req["payload"]) if planning else req["payload"])
         if retry:
@@ -309,6 +377,11 @@ def invalid_traces(raw, adverse):
         # Each forged charge remains individually below the frozen ceiling.
         candidate["slots"][0]["records"][0]["receipt"]["usage"][key] = row["observed"][key] + 1
         rejects(candidate)
+    for key in HOST:
+        candidate = deepcopy(raw)
+        hold = candidate["slots"][0]["records"][0]["request"]["hold"]
+        hold[key] -= 1
+        rejects(candidate)
     if adverse:
         candidate = deepcopy(raw)
         records = candidate["slots"][0]["records"]
@@ -319,7 +392,7 @@ def invalid_traces(raw, adverse):
         records = candidate["slots"][0]["records"]
         records[retry]["request"]["payload"]["turn"] += 1
         rejects(candidate)
-    return 6 if adverse else 4
+    return 9 if adverse else 7
 
 
 def reference_path(seed, adverse):
@@ -372,9 +445,13 @@ def main():
                               python_forced_exits=len(oracle.STOPS) if adverse else 0, parity="BLOCKED")
                 if not args.python_only:
                     native, duration = native_cycle(Path(tmp) / ("rust-" + case), seed, adverse)
-                    compare(expected, normalize(native), case)
+                    actual = normalize(native)
+                    compare(expected, actual, case)
                     compared += len(native["slots"])
                     result.update(native_seconds=round(duration, 3), native_reopens=2, native_verifies=2,
+                                  native_claims=sum(len(s["records"]) for s in actual["slots"]),
+                                  native_rejected_invalid_traces=invalid_traces(native, adverse),
+                                  native_rejected_mutations=negative_checks(actual),
                                   native_forced_exits=len(oracle.STOPS) if adverse else 0,
                                   compared_slots=len(native["slots"]), parity="PASS")
                 print(json.dumps(result, sort_keys=True), flush=True)

@@ -54,12 +54,14 @@ limits and aggregate report, then 18 rows of assignment, grant and trial
 evidence. These files never enter the Rust binary, the fixture CLI or a
 participant context.
 
-* Require 18 distinct sessions per cycle and unique claims. Check session,
-  action, receipt, prior retry and outstanding hold bindings before replacing
-  random identifiers by assignment and grant position. Omit nonce-dependent
-  plan, evidence and request pins and implementation-specific CLI and policy
-  hashes after validating their shape. Each implementation independently
-  verifies its own persisted content before export.
+* Require 18 distinct sessions per cycle and unique claims. Recompute the
+  manifest, plan, session, action, request, C state and evidence commitments
+  from each fresh run. Match the trace with the private journal and the
+  provider identity with the frozen settings, CLI and policy hashes. Check
+  receipt, prior retry and outstanding hold bindings before removing
+  implementation-specific hashes and replacing random identifiers by
+  assignment and grant position. Each implementation also verifies its own
+  persisted content before export.
 * Compare assignment order, tool permissions, scenarios, input and key
   hashes, every action and proposal, statuses, context hashes, provider
   settings, usage, logical charges and holds, project and tool result hashes,
@@ -73,15 +75,17 @@ participant context.
 * Require all seven counters and test readings against holds and caps.
   Reconcile logical costs, tokens, GPU and bytes exactly. Host CPU, wall and
   peak RSS vary between processes. Compare availability and budget compliance
-  for those three after validating the readings. The observed peak must
-  cover every receipt. Cumulative wall and CPU must cover all settled
-  intervals with at most one nanosecond of rounding slack. Check event and censor
-  timestamps against observer times, then compare presence.
-* Nine intentional changes per cycle must be detected, including changes to
-  a hypothesis, a hold, a decision, a failure, a replay verdict and C−B.
-  Twenty additional raw trace corruptions across both seeds exercise
-  placeholder commitments, underreported observer counters and invalid
-  retry contexts and predecessors before normalization.
+  for those three after validating the readings. Check each reservation
+  against prior spending, retaining the full memory ceiling. Match peak RSS
+  and cumulative wall and CPU to all settled intervals plus overhead, with
+  at most one nanosecond of rounding slack on durations. Check successful
+  delivery time before overhead and censor time after overhead, then compare
+  presence.
+* Each implementation must reject nine normalized changes per cycle,
+  including a hypothesis, a hold, a decision, a failure, a replay verdict
+  and C−B. Each also rejects 32 raw trace corruptions across both seeds,
+  covering placeholder commitments, changed host holds, underreported
+  observer counters and invalid retry contexts and predecessors.
 
 Any unexplained difference fails the command. These checks support software
 verification only and cannot establish experimental readiness.

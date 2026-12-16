@@ -31,6 +31,55 @@ class ComparisonTests(unittest.TestCase):
                 driver.counters(dict(limits, **{name: value}), limits)
         self.assertEqual(driver.counters(limits, limits), dict.fromkeys(driver.LOGICAL, 10))
 
+    def test_remaining_host_holds_cover_only_the_unspent_allowance(self):
+        limits = dict(memory_bytes=20, cpu_seconds=3, wall_seconds=2)
+        prior = [dict(memory_bytes=8, cpu_seconds=0.125, wall_seconds=0.5)]
+        hold = dict(memory_bytes=20, cpu_seconds=2.875, wall_seconds=1.5)
+        driver.verify_host_hold(hold, limits, prior)
+        for name in driver.HOST:
+            for delta in (-1, 1):
+                with self.subTest(name=name, delta=delta), self.assertRaises(ValueError):
+                    driver.verify_host_hold(dict(hold, **{name: hold[name] + delta}), limits, prior)
+
+    def test_grant_and_provider_pins_are_bound_before_normalization(self):
+        pin = driver.digest("test-manifest")
+        job = dict(session=driver.digest("test-session"), scenario="retry")
+        provider = dict(settings={}, strategy="survey", cli_sha256=driver.digest("cli"),
+                        policy_sha256=driver.digest("policy"))
+        payload = dict(turn=0)
+        action = driver.digest([pin, job["session"], 0, "provider", payload, None])
+        req = dict(action=action, kind="provider", payload=payload, retry_of=None)
+        context = driver.digest(payload)
+        request = driver.digest(dict(provider=provider, action_id=action, session=job["session"],
+                                     context_sha256=context, scenario="retry", retry_of=None))
+        observed = dict(provider, context_sha256=context, request_sha256=request)
+        receipt = dict(result=dict(transport=dict(observed=observed)))
+        records = [dict(request=req, receipt=receipt)]
+        driver.verify_requests(provider, pin, job, records)
+        with self.assertRaisesRegex(ValueError, "grant"):
+            driver.verify_requests(provider, driver.digest("other"), job, records)
+        with self.assertRaisesRegex(ValueError, "provider"):
+            driver.verify_requests(provider, pin, dict(job, scenario=None), records)
+        for name in ("request_sha256", "cli_sha256", "policy_sha256", "context_sha256"):
+            original = observed[name]
+            observed[name] = driver.digest("foreign")
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "provider"):
+                driver.verify_requests(provider, pin, job, records)
+            observed[name] = original
+
+    def test_host_totals_include_overhead_but_delivery_excludes_it(self):
+        limits = dict.fromkeys(driver.LOGICAL | driver.HOST, 10)
+        overhead = dict(dict.fromkeys(driver.LOGICAL, 0), memory_bytes=4, wall_seconds=0.5, cpu_seconds=0.25)
+        records = [dict(receipt=dict(usage=dict(memory_bytes=3, wall_seconds=1, cpu_seconds=0.5)))]
+        row = dict(success=True, time_to_valid=1,
+                   observed=dict(memory_bytes=4, wall_seconds=1.5, cpu_seconds=0.75))
+        driver.verify_host_totals(records, overhead, row, limits)
+        for key in driver.HOST | driver.LOGICAL:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                driver.verify_host_totals(records, dict(overhead, **{key: overhead[key] + 1}), row, limits)
+        with self.assertRaisesRegex(ValueError, "delivery"):
+            driver.verify_host_totals(records, overhead, dict(row, time_to_valid=0.5), limits)
+
     def test_source_pin(self):
         with TemporaryDirectory() as tmp:
             destination = Path(tmp) / "copy"
