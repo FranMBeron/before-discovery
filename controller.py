@@ -55,8 +55,8 @@ def _sources(sky=False):
     return files
 
 
-def _stage(root, files):
-    for directory in _PRIVATE:
+def _stage(root, files, *, allocated=False):
+    for directory in (("conversation",) if allocated else _PRIVATE):
         (root / directory).mkdir(mode=0o700)
     for name, data in files.items():
         path = root / "code" / name
@@ -66,12 +66,14 @@ def _stage(root, files):
         path.chmod(0o400)
 
 
-def _check_workspace(root, files, checkpoint=False):
+def _check_workspace(root, files, checkpoint=False, *, states=()):
     """Reject unexpected state, including changed source and symlink substitutions."""
     directories = {Path(name) for name in _PRIVATE} | {Path("code")}
     staged = {Path("code") / name: data for name, data in files.items()}
     directories.update(path.parent for path in staged)
     allowed = directories | staged.keys()
+    for generation in states:
+        allowed.update(Path(f"scratch/state-{generation}.json" + suffix) for suffix in ("", ".ledger"))
     if checkpoint:
         allowed.update((Path("scratch/state.json"), Path("scratch/state.json.ledger")))
     if (root.is_symlink() or root.stat().st_mode & 0o7777 != 0o700
