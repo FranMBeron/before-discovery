@@ -15,6 +15,17 @@ and readiness assessments below are historical. No live path is authorized.
 
 ## Engineering journal
 
+- 16:43 ART · The initial seed 101 export at 234f9e1 passed 347 tests per
+  interpreter with 31 optional standard skips. It predates the next fixes.
+  Independent adversarial integration reviews reproduced stale input,
+  changed retry, mutable descriptor, mixed C histories, invented reductions,
+  checkpoint readback and interrupted projection failures. Fixed at 6a516ff,
+  1ef66e4 and 95d815a. The 30-test integrated group passed, followed by all
+  eleven isolation checks after adding two explicit drift regressions.
+  906115d deducts the editor and retry calls before C's first private plan.
+  Confirmed the 56 versus 52 token discrepancy first, then 27 checks passed.
+  Additional interruption testing and both final exports remain open.
+
 - 16:35 ART · Three native reviewers reproduced timing, aliased replay,
   changed executable, excess context, rollback, resource rounding and mutable
   input failures. Rechecked the fixes. Three independent reviews of the
