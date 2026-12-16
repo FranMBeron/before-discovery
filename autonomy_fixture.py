@@ -120,6 +120,13 @@ def fixture(context, strategy="survey"):
         # A peak bordering the unmeasured half may be a neighbor's wing.
         if max(samples) == hi or (signal >= 6 and best < max(samples)):
             return verdict
+        # A contradicted claim about a disjoint region need not be revised.
+        # Retire it only when there is room to measure and report afterwards.
+        if "abandon" in context["operations"] and allowance >= 3:
+            for item in context["memory"]["hypotheses"]:
+                if item["status"] == "contradicted" and item["ref"] in refs:
+                    return dict(op="abandon", hypothesis=item["id"], refs=[item["ref"]],
+                                reason="No significant peak in the tested partition")
         request = (max(samples) + 1, hi, 1, "A peak may lie above the partition", [6, 10000])
     elif signal < 5 or all(x in samples for x in range(max(lo, best - 1), min(hi, best + 1) + 1)):
         return verdict

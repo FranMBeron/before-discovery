@@ -66,6 +66,24 @@ class InvestigationTests(unittest.TestCase):
         self.assertEqual(starts[0], starts[1])
         self.assertGreater(len(steps), 1)
 
+    def test_revise_and_abandon_are_replayed_from_real_fixture_turns(self):
+        # The lower half is empty. A partition can abandon that claim and
+        # cite its earlier scan when checking the remaining portion.
+        self.raw, self.truth = synthetic_fields.generate(2445, 3)
+        self.job.update(input_sha256=self.truth["input_sha256"])
+        self.assertGreater(self.truth["dx"], 0)
+        survey, _ = self.trial("refine")
+        partition, _ = self.trial("discard", "partition")
+        for slot, retirement in ((survey, "revised"), (partition, "abandoned")):
+            self.assertEqual(slot.submission["value"], self.truth["dx"])
+            first, last = slot.memory["hypotheses"]
+            self.assertEqual(first["assessment"], "contradicted")
+            self.assertEqual(first["status"], retirement)
+            self.assertEqual(last["status"], "supported")
+            self.assertEqual(last["refs"], [first["ref"]])
+            self.assertEqual(last["revises"], first["id"] if retirement == "revised" else None)
+        self.assertEqual([a["op"] for a in partition.history].count("abandon"), 1)
+
     def test_reservation_denial_and_voluntary_stop_are_distinct(self):
         for arm in "ABC":
             self.job.update(arm=arm, tools=arm != "A")
