@@ -280,7 +280,9 @@ pub(crate) fn turn_until(
     let request = call.prepare(spec)?;
     check_cancel(cancel)?;
     let limit = deadline.min(Instant::now() + TIMEOUT);
+    if Instant::now() >= limit { return Err("fixture timeout".into()); }
     let output = transport.dispatch_until(&request.prompt, &request.options, cancel, limit)?;
+    if Instant::now() >= limit { return Err("fixture timeout".into()); }
     check_cancel(cancel)?;
     if output.len() > WIRE - PROMPT {
         return Err("fixture output overflow".into());
@@ -353,6 +355,7 @@ fn exchange(
     command: &mut Command, prompt: &[u8], cancel: &AtomicBool, deadline: Instant,
 ) -> Result<Vec<u8>, String> {
     check_cancel(cancel)?;
+    if Instant::now() >= deadline { return Err("fixture timeout".into()); }
     let mut child = Running(command.stdin(Stdio::piped()).stdout(Stdio::piped())
         .stderr(Stdio::null()).spawn().map_err(io_error)?);
     let mut input = child.0.stdin.take().ok_or("missing fixture input pipe")?;
@@ -583,6 +586,34 @@ mod tests {
             assert!(verify(&spec, &result, call(&context)).is_err());
             assert!(Fixture.dispatch("{}", &bad, &AtomicBool::new(false)).is_err());
         }
+    }
+
+    #[test]
+    fn controller_owns_timeout_even_when_a_double_ignores_it() {
+        struct Late(Cell<usize>);
+        impl Transport for Late {
+            fn dispatch(&self, _: &str, _: &V, _: &AtomicBool) -> Result<Vec<u8>, String> {
+                panic!("expected bounded dispatch")
+            }
+            fn dispatch_until(&self, prompt: &str, options: &V, _: &AtomicBool,
+                              deadline: Instant) -> Result<Vec<u8>, String> {
+                self.0.set(self.0.get() + 1);
+                let answer = fixture_reply(&options.to_string(), prompt.to_owned())?;
+                thread::sleep(deadline.saturating_duration_since(Instant::now()));
+                Ok(answer.to_string().into_bytes())
+            }
+        }
+        let late = Late(Cell::new(0));
+        let spec = identity("survey").unwrap();
+        let context = view();
+        let cancel = AtomicBool::new(false);
+        let deadline = Instant::now();
+        assert!(turn_until(&late, &spec, call(&context), &cancel, deadline).is_err());
+        assert_eq!(late.0.get(), 0);
+        let deadline = Instant::now() + Duration::from_millis(250);
+        assert_eq!(turn_until(&late, &spec, call(&context), &cancel, deadline).unwrap_err(),
+                   "fixture timeout");
+        assert_eq!(late.0.get(), 1);
     }
 
     #[test]

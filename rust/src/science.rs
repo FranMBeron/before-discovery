@@ -63,7 +63,7 @@ impl Key {
         });
         let success = loop {
             match child.try_wait() {
-                Ok(Some(status)) => break status.success(),
+                Ok(Some(status)) => break status.success() && active(),
                 Ok(None) if active() => {
                     thread::sleep(Duration::from_millis(2));
                 }
