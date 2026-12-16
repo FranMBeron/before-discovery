@@ -4,12 +4,26 @@ import unittest
 from unittest.mock import patch
 
 import synthetic_fits
+from ledger import digest
 from synthetic_fits import roundtrip
 from synthetic_sky import make_scene, sky_tools
 
 
 @unittest.skipUnless(find_spec("astropy"), "optional Astropy unavailable")
 class SyntheticFitsTests(unittest.TestCase):
+    def test_integer_and_mixed_pixel_types_preserve_input_identity(self):
+        raw = make_scene(-7, size=11, frames=2)
+        integer, mixed = raw["frames"]
+        integer["pixels"] = [[round(v) for v in row] for row in integer["pixels"]]
+        mixed["pixels"][1][:5] = [0, -0.0, 11.0, 10**12, -(10**12)]
+        before = digest(raw)
+        restored, _ = roundtrip(raw)
+        self.assertEqual(digest(raw), before)
+        self.assertEqual(digest(restored), before)
+        self.assertIs(type(restored["frames"][0]["pixels"][1][1]), int)
+        self.assertEqual([type(v) for v in restored["frames"][1]["pixels"][1][:5]],
+                         [int, float, float, int, int])
+
     def test_internet_and_iers_off_for_full_transfer_and_cleanup_on_failure(self):
         with patch.object(synthetic_fits, "_transfer") as transfer:
             def check_flags(raw, folder):

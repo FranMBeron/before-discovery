@@ -3,6 +3,7 @@ from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from ledger import digest
 from synthetic_sky import _project, _validate
 
 
@@ -10,7 +11,7 @@ def roundtrip(raw):
     """Return a scene rebuilt from local FITS planes and Astropy pixel positions.
 
     The ephemeris and original WCS parameters remain supplied metadata. FITS
-    stores each image, its observing time, a quality mask and a TAN header.
+    stores each image, its time, quality mask, integer flags and a TAN header.
     Opening only our own temporary files keeps this path offline and synthetic.
     """
     _validate(raw)
@@ -49,11 +50,18 @@ def _transfer(raw, folder):
         image = fits.PrimaryHDU(np.asarray(frame["pixels"], dtype="float64"), header=header)
         image.header["TIMESEC"] = frame["time_s"]
         mask = fits.ImageHDU(np.asarray(frame["mask"], dtype="uint8"), name="MASK")
-        fits.HDUList([image, mask]).writeto(path)
+        # FITS planes have a single dtype. All accepted integers fit exactly
+        # in float64, but JSON hashes distinguish e.g. 11 from 11.0.
+        flags = [[type(v) is int for v in row] for row in frame["pixels"]]
+        integers = fits.ImageHDU(np.asarray(flags, dtype="uint8"), name="ISINT")
+        fits.HDUList([image, mask, integers]).writeto(path)
         with fits.open(path, memmap=False) as hdus:
+            pixels = hdus[0].data.tolist()
+            for y, x in zip(*np.nonzero(hdus["ISINT"].data)):
+                pixels[y][x] = int(pixels[y][x])
             rebuilt["frames"].append({
                 "time_s": hdus[0].header["TIMESEC"],
-                "pixels": hdus[0].data.tolist(),
+                "pixels": pixels,
                 "mask": hdus["MASK"].data.astype(bool).tolist(),
             })
             model = WCS(hdus[0].header)
@@ -62,4 +70,6 @@ def _transfer(raw, folder):
                 raise ValueError("non-finite FITS projection")
             positions.append(xy[0].tolist())
     _validate(rebuilt)
+    if digest(rebuilt) != digest(raw):
+        raise ValueError("FITS transfer changed the synthetic input")
     return rebuilt, positions

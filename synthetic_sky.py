@@ -106,7 +106,8 @@ def make_scene(seed, *, injected=True, size=25, noise=1.0, dx=0, dy=0, frames=5,
     _number(flux, 0, 1e9)
     if type(injected) is not bool:
         raise ValueError("expected a boolean injection switch")
-    rng = Random(seed)
+    # Random otherwise treats an integer seed and its negation identically.
+    rng = Random(seed & (2**64 - 1))
     wcs = {"ra_deg": 359.9999, "dec_deg": -22.5, "scale_arcsec": 1.5}
     center = size // 2
     dec0 = math.radians(wcs["dec_deg"])

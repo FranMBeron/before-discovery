@@ -13,6 +13,18 @@ def run(tools, name="stack", **kwargs):
 
 
 class SkyTests(unittest.TestCase):
+    def test_signed_seeds_generate_distinct_reproducible_noise(self):
+        seeds = (0, 7, -7, 2**63 - 1, -(2**63 - 1), -(2**63))
+        images = set()
+        for seed in seeds:
+            first = make_scene(seed, size=11, frames=2)
+            self.assertEqual(first, make_scene(seed, size=11, frames=2))
+            images.add(digest(first["frames"][0]["pixels"]))
+        self.assertEqual(len(images), len(seeds))
+        for seed in (2**63, -(2**63) - 1):
+            with self.assertRaises(ValueError):
+                make_scene(seed)
+
     def test_injected_empty_offset_and_wrong_track_across_seeds(self):
         for seed, size, noise, frames in ((7, 25, 1, 5), (88, 64, 2, 9), (52, 101, 4, 15)):
             with self.subTest(seed=seed):
