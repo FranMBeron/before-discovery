@@ -36,8 +36,8 @@ class AbortTests(unittest.TestCase):
                 return size
 
             with self.subTest(reason=reason), patch.object(Path, "write_text", interrupt), \
-                    patch("codex_transport.time.monotonic", side_effect=lambda: monotonic() + offset), \
-                    patch("codex_transport.subprocess.Popen", wraps=subprocess.Popen) as start:
+                    patch("planner_transport.time.monotonic", side_effect=lambda: monotonic() + offset), \
+                    patch("planner_transport.subprocess.Popen", wraps=subprocess.Popen) as start:
                 error = self.cli.failure(cancel=cancelled, timeout=10)
                 self.assertIn(reason, str(error))
                 self.assertEqual(error.usage, UNKNOWN)
@@ -72,8 +72,8 @@ while not Path({str(marker)!r}).exists():
 sys.stderr.buffer.write(b'private-diagnostic' * 1024)
 sys.stderr.flush()
 """)
-            with self.subTest(copies=copies), patch("codex_transport.subprocess.Popen", new=start), \
-                    patch("codex_transport.os.read", new=notice_eof):
+            with self.subTest(copies=copies), patch("planner_transport.subprocess.Popen", new=start), \
+                    patch("planner_transport.os.read", new=notice_eof):
                 error = self.cli.failure(max_bytes=2048, timeout=5)
                 self.assertIn("output limit", str(error))
                 self.assertNotIn("private-diagnostic", repr(vars(error)))
@@ -97,7 +97,7 @@ sys.stderr.flush()
                 return validate(proposal)
 
             transport.matches = interrupt
-            with self.subTest(reason=reason), patch("codex_transport.time.monotonic",
+            with self.subTest(reason=reason), patch("planner_transport.time.monotonic",
                                                      side_effect=lambda: monotonic() + offset):
                 with self.assertRaises(CodexError) as caught:
                     transport.request("fixture", 32)

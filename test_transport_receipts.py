@@ -81,7 +81,7 @@ class ReceiptTests(unittest.TestCase):
                 return validate(proposal)
 
             transport.matches = trigger
-            with self.subTest(reason=reason), patch("codex_transport.time.monotonic",
+            with self.subTest(reason=reason), patch("planner_transport.time.monotonic",
                                                     side_effect=lambda: monotonic() + offset):
                 with self.assertRaisesRegex(CodexError, reason) as error:
                     transport.request("fixture", 32)
