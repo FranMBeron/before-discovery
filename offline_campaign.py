@@ -53,6 +53,7 @@ class Fixture:
         self.image = _sources()
         self.tools, self.domain = sky_tools(self.scene), SkyDomain()
         hashes = {k: sha256(v).hexdigest() for k, v in self.image.items()}
+        self._image_sha256 = digest(hashes)
         harness = encode({k: hashes[k] for k in RUNTIME})
         self.artifacts = dict(
             brief=BRIEF.encode(), raw_inputs=encode(self.scene), task=b"coding-offset.v1",
@@ -82,12 +83,31 @@ class Fixture:
         schedule = DurableSnapshot(root / "assignments.json", lambda previous, current: False)
         with schedule.locked(create=True) as fd:
             schedule.write(fd, dict(campaign=frozen.manifest, evidence=evidence), None)
+        self._evidence_pin = pin
+        self._schedule = schedule
         return schedule, evidence, pin
 
     def run_slot(self, job, evidence, root, fault=None):
+        # Recheck the durable allocation and mutable source buffers at each
+        # dispatch, including callers that exercise one slot directly.
+        verify_receipts(self.spec, self.pin, evidence, self._evidence_pin)
+        with self._schedule.locked() as fd:
+            saved = self._schedule.read(fd)
+            verify_receipts(saved["campaign"], self.pin, saved["evidence"], self._evidence_pin)
+        if (digest({k: sha256(v).hexdigest() for k, v in self.image.items()}) != self._image_sha256
+                or digest(self.scene) != self.spec["artifacts"]["raw_inputs"]
+                or not any(digest(job) == digest(j) for j in self.spec["assignments"])):
+            raise ValueError("fixture or allocation changed since freeze")
         slot = job["workspace"]
         probe = evidence["slots"][slot]
-        trial = Trial(job, self.request(job, probe), self.image, probe,
+        request = self.request(job, probe)
+        if (sha256(request["brief"].encode()).hexdigest() != self.spec["artifacts"]["brief"]
+                or digest(request["inputs"]) != self.spec["artifacts"]["raw_inputs"]
+                or request["input_sha256"] != self.spec["artifacts"]["raw_inputs"]
+                or request["protocol_sha256"] != self.pin
+                or digest(request["limits"]) != digest(self.spec["limits"])):
+            raise ValueError("request drift")
+        trial = Trial(job, request, self.image, probe,
                       root / "slots" / slot, root / ("book-" + slot), fault=fault)
         return trial.run()
 
@@ -112,7 +132,8 @@ def _fault(job, adverse):
 
 def _validate_row(fixture, job, slot, row, prior):
     if (row.keys() != {"workspace", "session", "status", "terminal_cause", "start", "deadline",
-                      "generation", "records", "elapsed", "tail", "submission_seconds", "verification"}
+                      "generation", "records", "elapsed", "tail", "submission_seconds", "verification",
+                      "checkpoint"}
             or job["workspace"] != row["workspace"] or slot["session"] != row["session"]
             or type(row["start"]) is not float or row["start"] < prior
             or row["deadline"] != row["start"] + fixture.spec["limits"]["wall_seconds"]
@@ -169,13 +190,10 @@ def exercise(seed, dx, *, adverse=False):
         root = Path(directory).resolve()
         start, cpu = time.monotonic(), time.thread_time()
         fixture = Fixture(seed, dx, secrets.token_hex(32))
-        schedule, evidence, pin = fixture.prepare(root)
+        _, evidence, pin = fixture.prepare(root)
         prep = dict(wall_seconds=time.monotonic()-start, cpu_seconds=time.thread_time()-cpu)
         rows = []
         for job in fixture.spec["assignments"]:
-            with schedule.locked() as fd:
-                saved = schedule.read(fd)
-                verify_receipts(saved["campaign"], fixture.pin, saved["evidence"], pin)
             rows.append(fixture.run_slot(job, evidence, root, _fault(job, adverse)))
         start, cpu = time.monotonic(), time.thread_time()
         summary = _score(fixture, evidence, rows, dx, adverse)

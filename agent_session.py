@@ -9,7 +9,7 @@ from ledger import digest
 
 class AgentSession:
     def __init__(self, request, state):
-        self.request = request
+        self.request = request = deepcopy(request)
         route, raw = request["route"], request["inputs"]
         if route not in ("raw", "tools", "runtime") or digest(raw) != request["input_sha256"]:
             raise ValueError("invalid participant binding")

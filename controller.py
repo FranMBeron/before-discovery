@@ -56,6 +56,10 @@ def _sources(sky=False):
 
 
 def _stage(root, files, *, allocated=False):
+    expected = {"home", "cache", "scratch"} if allocated else set()
+    if (root.is_symlink() or {p.name for p in root.iterdir()} != expected
+            or any(p.is_symlink() or not p.is_dir() or any(p.iterdir()) for p in root.iterdir())):
+        raise ValueError("expected empty private allocation before staging")
     for directory in (("conversation",) if allocated else _PRIVATE):
         (root / directory).mkdir(mode=0o700)
     for name, data in files.items():
@@ -98,6 +102,14 @@ def _kill_group(child):
         os.killpg(child.pid, signal.SIGKILL)
     except ProcessLookupError:
         pass
+    except PermissionError:
+        # Darwin can report EPERM after exit. Do not skip reaping or pipe
+        # cleanup. Send to the child directly if it has not yet been reaped.
+        if child.returncode is None:
+            try:
+                os.kill(child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
 
 
 def _collect(child, deadline, cancel=None):

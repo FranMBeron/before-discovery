@@ -1,4 +1,5 @@
 """Private offline process. One unlinked raw input and a bounded grant protocol."""
+import fcntl
 import json
 import math
 import os
@@ -25,7 +26,8 @@ def main():
     from ledger import digest, file_digest
 
     with os.fdopen(int(sys.argv[1]), "rb") as original:
-        if original.writable() or os.fstat(original.fileno()).st_nlink:
+        flags = fcntl.fcntl(original.fileno(), fcntl.F_GETFL)
+        if flags & os.O_ACCMODE != os.O_RDONLY or os.fstat(original.fileno()).st_nlink:
             raise ValueError("unexpected mutable input")
         encoded = original.read(131073)
     if len(encoded) > 131072:

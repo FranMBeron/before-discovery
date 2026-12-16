@@ -26,6 +26,10 @@ def files_for(job, image):
 
 
 def _private(root, evidence):
+    parent = root.parent
+    if (parent.is_symlink() or parent.stat().st_uid != os.getuid()
+            or parent.stat().st_mode & 0o7777 != 0o700):
+        raise ValueError("shared or substituted allocation parent")
     for key, expected in evidence["directories"].items():
         entry = root if key == "root" else root / key
         stat = entry.lstat()
@@ -52,7 +56,9 @@ class Trial:
         self.files = files_for(job, image)
         self.root, self.fault = Path(root), fault
         self.session = evidence["session"]
-        if (self.session != request["session"] or digest(job) != evidence["assignment_sha256"]
+        if (request.keys() != {"brief", "inputs", "input_sha256", "session",
+                               "protocol_sha256", "limits", "route"}
+                or self.session != request["session"] or digest(job) != evidence["assignment_sha256"]
                 or request["route"] != {"A": "raw", "B": "tools", "C": "runtime"}[job["arm"]]):
             raise ValueError("foreign slot or permission")
         self.args = (path, self.session, request["protocol_sha256"], request["limits"])
@@ -140,12 +146,20 @@ class Trial:
                 or kind == "tool" and not self.job["tools"]
                 or not self.job["harness"] and "claim" in payload):
             raise ValueError("invalid participant capability")
+        if retry:
+            prior = self.book.records[-1]
+            if (intent["kind"] != "provider" or prior["kind"] != "provider"
+                    or prior["receipt"]["status"] != "failed" or digest(prior["payload"]) != digest(payload)):
+                raise ValueError("unrelated retry")
         # Interrupt the first measurement after the initial plan.
         index = len(self.book.records)
         fault = self.fault if index == 6 else None
         action = self._reserve(kind, payload, recovery=fault == "prepared")
         if fault == "prepared":
+            binding = digest(intent)
             self._restore()
+            if digest(self.channel.intent) != binding:
+                raise ValueError("reconstructed intent differs from reserved work")
         self._claim(action)
         if fault == "claimed":
             self._restore()
@@ -206,24 +220,53 @@ class Trial:
                 self.channel.close()
         tail, _ = self.meter.delta("orchestration")
         elapsed = self.meter.billed_seconds
-        if elapsed > self.meter.limits["wall_seconds"]:
+        try:
+            self.meter.check()
+        except TimeoutError:
             status, cause = "timeout", "deadline"
+        except LimitError:
+            status, cause = "budget_exhausted", "resource_limit"
+        except InterruptedError:
+            status, cause = "interrupted", "cancelled"
         end = time.monotonic()
         verification_cpu = time.thread_time()
+        checkpoint = None
         if self.outcome:
-            _private(self.root, self.evidence)
-            states = range(self.generation + 1) if self.job["harness"] else ()
-            _check_workspace(self.root, self.files, states=states)
-            expected = (file_digest(self.root / "scratch" / f"state-{self.generation}.json")
-                        if self.job["harness"] else None)
-            if expected != self.outcome["state_sha256"]:
-                raise ValueError("checkpoint changed before validation")
+            try:
+                checkpoint = self._validate_private()
+            except (ValueError, OSError, KeyError):
+                status, cause = "rejected", "invalid_boundary"
         recovered = DispatchLedger(*self.args, resume=True)
-        if digest(recovered.records) != digest(self.book.records):
-            raise ValueError("unexpected dispatch history")
+        # A projection write can fail *after* the independent ledger has
+        # committed. Only the durable head can decide what was charged.
+        if status in ("ok", "abstention") and digest(recovered.records) != digest(self.book.records):
+            status, cause = "rejected", "changed_history"
         return dict(workspace=self.job["workspace"], session=self.session, status=status,
                     terminal_cause=cause, start=self.meter.start, deadline=self.meter.deadline,
                     generation=self.generation, records=recovered.records, elapsed=elapsed, tail=tail,
-                    submission_seconds=self.submission if self.outcome else None,
+                    checkpoint=checkpoint, submission_seconds=self.submission if self.outcome else None,
                     verification=dict(wall_seconds=time.monotonic()-end,
                                       cpu_seconds=time.thread_time()-verification_cpu))
+
+    def _validate_private(self):
+        _private(self.root, self.evidence)
+        states = range(self.generation + 1) if self.job["harness"] else ()
+        _check_workspace(self.root, self.files, states=states)
+        if not self.job["harness"]:
+            if self.outcome["state_sha256"] is not None:
+                raise ValueError("unexpected state")
+            return None
+        from harness.runtime import Runtime
+        from harness.planning import Policy
+        from sky_task import SkyDomain
+        from synthetic_sky import sky_tools
+        state = self.root / "scratch" / f"state-{self.generation}.json"
+        if not 0 < state.stat().st_size <= 131072 or file_digest(state) != self.outcome["state_sha256"]:
+            raise ValueError("unexpected checkpoint")
+        restored = Runtime(state, self.session, self.request["protocol_sha256"],
+                           sky_tools(self.request["inputs"]), self.request["limits"]["tokens"],
+                           Policy(4, 4096, 2), domain=SkyDomain(), resume=True)
+        expected = "complete" if self.outcome["status"] == "ok" else "abstained"
+        if restored.status != expected or file_digest(state) != self.outcome["state_sha256"]:
+            raise ValueError("inconsistent checkpoint on readback")
+        return state.read_text()
