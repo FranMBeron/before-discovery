@@ -1,5 +1,10 @@
 """Rejected scripted turns must not lose or invent a token receipt."""
 import unittest
+from threading import Event
+from unittest.mock import patch
+from time import monotonic
+
+from codex_transport import CodexError
 
 import test_codex_transport as fixture
 
@@ -58,3 +63,43 @@ class ReceiptTests(unittest.TestCase):
         self.assertIn("timeout", str(error))
         self.assertEqual(error.usage, KNOWN)
         self.assertEqual(len(self.cli.trace.read_text().splitlines()), 1)
+
+    def test_validation_cannot_publish_after_cancellation_or_deadline(self):
+        self.cli.fake()
+        for reason in ("cancelled", "timeout"):
+            cancelled = Event()
+            transport = self.cli.transport(cancel=cancelled, timeout=10)
+            validate = transport.matches
+            offset = 0
+
+            def trigger(proposal):
+                nonlocal offset
+                if reason == "cancelled":
+                    cancelled.set()
+                else:
+                    offset = 20
+                return validate(proposal)
+
+            transport.matches = trigger
+            with self.subTest(reason=reason), patch("codex_transport.time.monotonic",
+                                                    side_effect=lambda: monotonic() + offset):
+                with self.assertRaisesRegex(CodexError, reason) as error:
+                    transport.request("fixture", 32)
+                self.assertEqual(error.exception.usage, KNOWN)
+
+    def test_cancel_after_stdout_eof_retains_only_unambiguous_usage(self):
+        marker = self.cli.root / "cancel"
+
+        class Cancelled:
+            def is_set(self):
+                return marker.exists()
+
+        for usage, expected in ((fixture.USAGE, KNOWN), (None, UNKNOWN),
+                                ({"input_tokens": 11}, dict(UNKNOWN, input_tokens=11))):
+            self.cli.fake(fixture.events(usage=usage),
+                          after=f"os.close(1)\ntime.sleep(.2)\nPath({str(marker)!r}).touch()\ntime.sleep(5)")
+            with self.subTest(usage=usage):
+                error = self.cli.failure(cancel=Cancelled(), timeout=4)
+                self.assertIn("cancelled", str(error))
+                self.assertEqual(error.usage, expected)
+            marker.unlink()

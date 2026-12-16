@@ -187,12 +187,19 @@ def _exchange(proc, context, deadline, cancel, max_bytes):
     """Bound combined output even when stdin stalls or stderr floods."""
     output = bytearray()
     diagnostic = False
+    complete = False
     with selectors.DefaultSelector() as poll:
         for pipe in (proc.stdin, proc.stdout, proc.stderr):
             os.set_blocking(pipe.fileno(), False)
             poll.register(pipe, selectors.EVENT_WRITE if pipe is proc.stdin else selectors.EVENT_READ)
         while poll.get_map():
-            for key, _ in poll.select(_check(deadline, cancel)):
+            try:
+                interval = _check(deadline, cancel)
+            except CodexError as exc:
+                if complete:
+                    return bytes(output), diagnostic, str(exc)
+                raise
+            for key, _ in poll.select(interval):
                 pipe = key.fileobj
                 if pipe is proc.stdin:
                     if context:
@@ -204,6 +211,8 @@ def _exchange(proc, context, deadline, cancel, max_bytes):
                 chunk = os.read(key.fd, min(16384, max_bytes + 1))
                 if not chunk:
                     poll.unregister(pipe)
+                    if pipe is proc.stdout:
+                        complete = True
                 max_bytes -= len(chunk)
                 if pipe is proc.stderr:
                     # A warning may signal fallback. Keep only its presence
@@ -214,7 +223,7 @@ def _exchange(proc, context, deadline, cancel, max_bytes):
                     raise CodexError("output limit exceeded")
                 if pipe is proc.stdout:
                     output.extend(chunk)
-    return bytes(output), diagnostic
+    return bytes(output), diagnostic, None
 
 
 def _wait(proc, deadline, cancel):
@@ -281,28 +290,41 @@ class CodexTransport:
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                       stderr=subprocess.PIPE, bufsize=0) as proc:
                     try:
-                        output, diagnostic = _exchange(proc, context.encode("utf-8"), deadline,
-                                                       self.cancel, self.max_bytes)
-                        # Both streams reached EOF. Preserve the completed
-                        # receipt even when the process then fails to exit.
-                        aborted = None
-                        try:
-                            _wait(proc, deadline, self.cancel)
-                        except CodexError as error:
-                            aborted = str(error)
+                        output, diagnostic, aborted = _exchange(
+                            proc, context.encode("utf-8"), deadline, self.cancel, self.max_bytes)
+                        if not aborted:
+                            try:
+                                _wait(proc, deadline, self.cancel)
+                            except CodexError as error:
+                                aborted = str(error)
                     finally:
                         # The leader may have exited while descendants hold pipes.
                         try:
                             os.killpg(proc.pid, signal.SIGKILL)
                         except ProcessLookupError:
                             pass
-            reply = _parse(output, self.matches, max_tokens)
+            # A closed stdout can supply an unambiguous usage receipt even
+            # if stderr or process exit stalls. Never publish an aborted turn.
+            try:
+                reply = _parse(output, self.matches, max_tokens)
+            except CodexError as exc:
+                if aborted:
+                    raise CodexError(aborted, exc.observed, exc.usage) from None
+                raise
+            except (ValueError, TypeError, KeyError, RecursionError):
+                if aborted:
+                    raise CodexError(aborted) from None
+                raise
             if aborted:
                 raise CodexError(aborted, reply.observed, reply.usage)
             if proc.returncode:
                 raise CodexError("CLI failed", reply.observed, reply.usage)
             if diagnostic:
                 raise CodexError("unexpected CLI diagnostic", reply.observed, reply.usage)
+            try:
+                _check(deadline, self.cancel)
+            except CodexError as exc:
+                raise CodexError(str(exc), reply.observed, reply.usage) from None
             return reply
         except (OSError, ValueError, TypeError, KeyError, RecursionError):
             # Do not expose process output, argument values or parser excerpts.
