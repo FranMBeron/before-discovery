@@ -5,10 +5,13 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 from unittest.mock import patch
 
 from executor import Dependencies, _open, execute, prepare
-from ledger import digest
+from executor_provider import identity
+from executor_workspace import _FIXTURE
+from ledger import digest, file_digest
 
 # Each stop is an actual loss of the controller process. The sealed record
 # from an earlier stop must survive every subsequent interpreter restart.
@@ -24,7 +27,27 @@ def start(path, seed, faulted):
     (root / "pin").write_text(pin)
 
 
+def _guard(event, args):
+    """Allow only the two trusted, bounded fixture child entry points."""
+    if event in ("os.system", "os.exec", "os.posix_spawn"):
+        raise AssertionError("unexpected direct launch")
+    if event != "subprocess.Popen":
+        return
+    exe, argv, cwd, env = args
+    if Path(exe).resolve() != Path(sys.executable).resolve():
+        raise AssertionError("unexpected interpreter")
+    if (len(argv) == 8 and argv[1:6] == ["-I", "-B", "-S", "-c", _FIXTURE]
+            and set(env) == {"HOME", "TMPDIR", "XDG_CACHE_HOME"}):
+        return
+    if (len(argv) > 4 and argv[1] == "-IS" and Path(argv[2]).name == "fake-codex"
+            and file_digest(argv[2]) == identity()["cli_sha256"]
+            and set(env) == {"HOME", "CODEX_HOME", "BD_REQUEST_SHA256"}):
+        return
+    raise AssertionError("unregistered fixture process")
+
+
 def dispatch(path, stop):
+    sys.addaudithook(_guard)
     root = Path(path)
     pin = (root / "pin").read_text()
 
@@ -42,7 +65,8 @@ def audit(path, seed, faulted):
     root = Path(path)
     pin = (root / "pin").read_text()
     reports = []
-    with patch.object(subprocess, "Popen", side_effect=AssertionError("redispatch on reopen")):
+    with patch.object(subprocess, "Popen", side_effect=AssertionError("redispatch on reopen")), \
+            patch("executor_mission.observe", side_effect=AssertionError("participant replay")):
         for mode in ("resume", "resume", "verify", "verify"):
             result = execute(root / "cycle", pin, mode=mode)
             reports.append(result["report"])
@@ -71,10 +95,16 @@ def audit(path, seed, faulted):
     errors = Counter(row["reason"] for row in trials)
     expected = ({None: 8, "pending": 7, "abstained": 1, "missing_result": 1,
                  "missing_replay": 1} if faulted else {None: 18})
-    if (errors != expected or any(arm["assigned"] != 6 for arm in report["arms"].values())
+    if (len(calls) != (246 if faulted else 378) or errors != expected
+            or any(arm["assigned"] != 6 for arm in report["arms"].values())
             or any(pair["assigned_pairs"] != 6 for pair in report["contrasts"].values())
             or sum(t["retries"] for t in trials) != (3 if faulted else 0)):
         raise ValueError(f"incorrect executor denominators or failures {errors}")
+    for arm, summary in report["arms"].items():
+        members = [row for row in trials if row["arm"] == arm]
+        if ((summary["total_cost"] is None) != any(row["pending"] for row in members)
+                or summary["unscored"] != sum(row["verdict"] is None for row in members)):
+            raise ValueError("lost missingness or unknown expense")
     for row in trials:
         if row["success"]:
             dx = scenes[row["block"]][1]["dx"]
@@ -83,10 +113,13 @@ def audit(path, seed, faulted):
                     or row["observed"]["tokens"] != 150 + 15 * row["retries"]
                     or row["verdict"]["replay_success"] is not True
                     or row["verdict"]["control_false_positives"] != 0
+                    or row["verdict"]["usable_offsets"] != 84
+                    or row["verdict"]["classification"] != ("TP" if dx else "TN")
                     or row["verdict"]["injections"] != 20):
                 raise ValueError("missing coding, provider or mission evidence")
     print(json.dumps(dict(executor_slots=len(trials), seed=seed, faulted=faulted,
                           orders=len(orders), claims=len(calls), restarts=len(STOPS) if faulted else 0,
+                          retries=sum(row["retries"] for row in trials),
                           reopens=2, independent_replays=2, paired=6, successes=errors[None],
                           pending=errors["pending"], missing_results=errors["missing_result"],
                           missing_replays=errors["missing_replay"], live_ready=False)), flush=True)
