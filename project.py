@@ -20,6 +20,7 @@ import time
 from typing import Protocol
 
 import executor_workspace as storage
+from harness.jsonutil import check_json
 from ledger import digest
 
 MAX_REVISIONS = 32
@@ -51,6 +52,7 @@ def schema():
 
 def validate(decision):
     """Check the closed syntax. replay additionally enforces state-dependent rules."""
+    check_json(decision)
     if type(decision) is not dict or type(decision.get("op")) is not str:
         raise ValueError("expected a project operation")
     op = decision["op"]
@@ -124,6 +126,7 @@ def _state(raw, previous):
     snapshots = []
     if previous is None:
         return raw_hash, snapshots
+    check_json(previous)
     if (type(previous) is not dict or previous.get("op") not in _OPERATIONS
             or type(previous.get("history")) is not list
             or not 1 <= len(previous["history"]) <= MAX_REVISIONS):
@@ -138,16 +141,22 @@ def _state(raw, previous):
     return raw_hash, snapshots
 
 
-def replay(raw, decision, previous=None):
-    """Derive one expected receipt without touching files or launching a process."""
+def _transition(raw_hash, snapshots, decision):
+    """Apply the same admission rules to a pending grant and a completed action."""
     validate(decision)
-    raw_hash, snapshots = _state(raw, previous)
-    history = previous["history"] if previous else []
     if decision["op"] in _WRITES:
         _append(snapshots, decision, raw_hash)
-        history = [*history, decision]
     if not snapshots:
         raise ValueError("no project revision yet")
+
+
+def replay(raw, decision, previous=None):
+    """Derive one expected receipt without touching files or launching a process."""
+    raw_hash, snapshots = _state(raw, previous)
+    _transition(raw_hash, snapshots, decision)
+    history = previous["history"] if previous else []
+    if decision["op"] in _WRITES:
+        history = [*history, decision]
     return _receipt(raw, history, snapshots[-1], decision["op"])
 
 
@@ -220,9 +229,8 @@ def verify(root, raw, previous=None, *, pending=None):
             _inspect(root, root / name, snapshot)
             extra.discard(name)
         if pending is not None:
-            validate(pending)
+            _transition(raw_hash, snapshots, pending)
             if pending["op"] in _WRITES:
-                _append(snapshots, pending, raw_hash)
                 name = "v" + str(len(snapshots))
                 if extra in ({name}, {"staging"}):
                     _inspect(root, root / next(iter(extra)), snapshots[-1], "staging" in extra)

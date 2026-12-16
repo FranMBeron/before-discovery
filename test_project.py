@@ -239,6 +239,22 @@ class PrivateProjects(unittest.TestCase):
             project.replay(self.raw, edit(), state)
         self.assertTrue(project.replay(self.raw, dict(op="test"), state)["passed"])
 
+    def test_verify_rejects_implicit_json_conversions(self):
+        altered = dict(self.act(edit()), diagnostics=())
+        with self.assertRaises(ValueError):
+            project.verify(self.root, self.raw, altered)
+        with self.assertRaises(ValueError):
+            project.replay(self.raw, dict(op="test"), altered)
+
+    def test_pending_reads_and_tests_require_a_published_revision(self):
+        with patch.object(subprocess, "Popen", side_effect=AssertionError):
+            for op in ("read", "test"):
+                with self.subTest(op=op), self.assertRaises(ValueError):
+                    project.verify(self.root, self.raw, pending=dict(op=op))
+            edited = self.act(edit())
+            for op in ("read", "test"):
+                project.verify(self.root, self.raw, edited, pending=dict(op=op))
+
     def test_cancel_before_write_and_reap_in_flight_child(self):
         with self.assertRaises(InterruptedError):
             project.perform(self.root, self.raw, edit(), cancel=lambda: True)
