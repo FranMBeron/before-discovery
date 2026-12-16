@@ -1,0 +1,6 @@
+astropy==6.0.1
+astropy-iers-data==0.2026.3.16.0.53.33
+numpy==1.26.4
+packaging==26.3
+pyerfa==2.0.1.5
+PyYAML==6.0.3
