@@ -2,13 +2,77 @@
 
 | ART | Participants | Revision | Evidence and commands | Status and gaps |
 |---|---|---|---|---|
+| 19:58:15 · final verification | Integrator · seven peers finished | 3a0f319 219515c | PASS · serial checkout reruns of `python3 -m unittest -v` (528 discovered, 43 skipped, 196.812 s) and `.venv/bin/python -m unittest -v` (528 passed, 202.548 s). The 1 s receipt test passed in both. Clean diffs against 0838926 for existing Python and 3a0f319 for the native export. | PARTIAL · offline source handoff complete. Rust tests/build still exit 127, comparison exits 2. Native CLI, performance and equivalence BLOCKED |
 | 19:51:19 | Integrator | 9964a2a 1f23912 | PASS · `python3 -B -S verify_offline.py --science --seed 202` and repeat with `--seed 101`. 151 Python files, inventory `07f7e4b616997380b0ab8ed39577d41cacddf3de59bdb43b334b95f818ea3eec`. System 528 discovered / 43 skipped, venv 528 passed in each. 202 timings 257.147 / 365.498 s, 101 repeat 378.398 / 207.385 s. | Both clean exports exited 0, including demo replay, historical fixtures and four investigation cycles. Three focused synthetic pipe checks under load took 0.862–0.981 s before waiting, close to the 1 s test deadline. Exact cause unconfirmed. Serial checkout suites started |
 | 19:40:30 · 30 min | Integrator, seven peer reviews finished | 3a0f319 9964a2a 1f23912 | PASS · `python3 -ISB rust/differential/export.py --python-only` at 3a0f319, 184 files, SHA-256 `cd17e81a9ffe18d4fa104906dc5525c3edd4f756152e3c54f7b748941dbd8f77`. 5 comparison and 5 bridge tests, 72 reference matches, 852 claims, 10 forced exits, 8 sealed resumes, 8 verifies, 36 altered outcomes and 20 invalid traces rejected. | PARTIAL · 0 Rust slots, parity BLOCKED. During overlapping Python checks the first seed 101 venv export and post-edit system suite each failed one 1 s fake-receipt timeout. Focused venv module passed 6/6. Fresh full checks in progress with reduced concurrency. No oracle edits |
 | 19:32:37 | Integrator, policy, transport, journal, budget, differential | 22e4628 beb223b ca1b82e 233baa3 a3d567b 3a0f319 | PASS · `python3 -ISB rust/differential/checks.py -v` 5 tests, `python3 -B -S rust/bridge_test.py -v` 5 tests including 300 independently decoded field offsets. Second preview 18 slots, six orders. New temporary demo and replay matched. All 20 source inventory entries resolved. | PARTIAL · external test channel pinned, timeout and cancellation guards, pre-score journal reconstruction. Tree-sitter found zero syntax errors across 18 Rust files. All 69 Rust tests unexecuted. Seven peers completed. Exports and post-edit Python suites in progress |
 | 19:25:01 | Integrator and seven peers | 93547d0 5975c9e 1c3215a fd11447 9964a2a | PASS · `python3 -ISB rust/differential/export.py --python-only` at fd11447, 178 files. 5 bridge tests, 5 comparison checks, 72 Python assignments, 852 claims, 10 exits, 8 resumes, 8 verifies, 56 mutations rejected. 16 Rust files parsed at integration. | PARTIAL · terminal cancellation and private state review fixes landed. BLOCKED · `cargo test --locked --offline` and `cargo build --locked --offline` exit 127, `python3 -ISB rust/differential/compare.py` exits 2 without native binary. 0 native comparisons |
 | 19:18:47 | Integrator, memory, budget, journal, transport, experiment | 18138ad 82a93da 396c200 44d45a5 18e1502 7119f19 6446ad3 59dee9d 250e757 | PASS · baseline system Python 528 discovered, 43 skipped, 306.532 s. Venv 528 passed, 359.505 s. `python3 -m benchmark` validated, `python3 -m bd demo --report "$tmp/report.json"` 523 bytes, `python3 -m bd replay --report "$tmp/report.json"` matched. | PARTIAL · peer review fixed floating-point roundtrip, single-use metering and interval clipping. Local Tree-sitter parsed 12 Rust files. Type checking and runtime BLOCKED |
-| 19:10:25 | Integrator + policy, memory, budget, journal, transport, experiment, differential | 0838926 | Clean base via `git status --short --branch`, `git rev-parse HEAD`. Native roster showed all eight running together. Both `python3 -m unittest -v` and `.venv/bin/python -m unittest -v` started before edits. | PARTIAL · integration window until 20:28:25. Absolute stop 20:40:25 |
 | 19:12:21 | Integrator | 0838926 | `which -a rustc cargo rustfmt rust-analyzer` and local toolchain directory searches found no compiler or Cargo. No rustup, install or download. | BLOCKED · compilation, native execution and differential parity |
+| 19:10:25 | Integrator + policy, memory, budget, journal, transport, experiment, differential | 0838926 | Clean base via `git status --short --branch`, `git rev-parse HEAD`. Native roster showed all eight running together. Both `python3 -m unittest -v` and `.venv/bin/python -m unittest -v` started before edits. | PARTIAL · integration window until 20:28:25. Absolute stop 20:40:25 |
+
+### Rust gates and independent review
+
+The 90-minute window began at 19:10:25 ART. Its final verification reserve
+starts at 20:28:25, with a hard stop at 20:40:25. Only the new Rust window
+applies. The integrator and seven native Astra peers ran concurrently. All
+seven peers completed their reviews. The Python tree at `0838926` stayed
+unchanged. The local toolchain search found neither rustc nor Cargo. The
+status below separates source delivery and executable Python checks from
+native runtime evidence. Nothing here establishes research readiness.
+
+| Gate | Owner · reviewer | Source commits | Evidence | Status and gap |
+|---|---|---|---|---|
+| 1 · Library, CLI and bridge | Integrator · differential, policy, journal, transport | e49972f 59dee9d 5975c9e 9964a2a 22e4628 beb223b 233baa3 a3d567b | Fresh Python bridge checks passed 5/5, including 12 generated fields with 25 offsets each. Rechecked private state after callbacks and reconstructed durable journals before scoring. | PARTIAL · 4 CLI/library tests and 3 JSON/hash tests unexecuted |
+| 2 · Policies | Policy · integrator, transport | 93547d0 | Two fake policies, typed actions, private project transitions, 52 Python toy decisions and three operation schema commitments reviewed. | PARTIAL · 10 Rust tests unexecuted |
+| 3 · Evidence | Memory · policy | 396c200 | Checked schema and two toy projection digests against the oracle. Scoped advancement, retirement and context limits reviewed. | PARTIAL · 9 Rust tests unexecuted |
+| 4 · Resources | Budget · memory | 44d45a5 22e4628 | Cross-checked seven ceilings and tariffs. Reviewed macOS accounting layout, single-use meters, terminal cancellation and unknown usage. | PARTIAL · 9 Rust tests unexecuted |
+| 5 · Recovery | Journal · budget | 82a93da a3d567b | Reviewed lock and anchor recovery, incomplete initialization, lost receipts, predecessor checks and fresh claims. | PARTIAL · 11 Rust tests unexecuted |
+| 6 · Fake transport | Transport · journal, integrator | 6446ad3 22e4628 ca1b82e 233baa3 | Bounded pipes, exact identity, private disposable CLI, callback deadline checks, cancellation and receipt validation reviewed. | PARTIAL · 12 Rust tests unexecuted |
+| 7 · Experiment | Experiment · transport | 7119f19 b4d7bbc | Reviewed six orders, blind schema, C−B primary, missingness and costs. Corrected clipped interval types. | PARTIAL · 11 Rust tests unexecuted |
+| 8 · Differential | Differential · experiment, integrator | 1c3215a fd11447 3a0f319 | PASS for the Python-only checks and 72 references. The fresh oracle and reference files agree. | BLOCKED · 0/72 native comparisons, no native timing or parity evidence |
+
+The final clean comparison export used 184 committed files at `3a0f319`.
+The elapsed seconds are Python fixture dispatch and interruption recovery
+only. These measurements include concurrent test load.
+
+| Oracle cycle | Assigned | Claims | Forced exits | Sealed resumes | Verifies | Python seconds |
+|---|---:|---:|---:|---:|---:|---:|
+| 101 survey | 18 | 258 | 0 | 2 | 2 | 67.646 |
+| 101 survey faulted | 18 | 163 | 5 | 2 | 2 | 42.762 |
+| 202 partition | 18 | 264 | 0 | 2 | 2 | 71.659 |
+| 202 partition faulted | 18 | 167 | 5 | 2 | 2 | 59.946 |
+
+### Offline handoff
+
+See the [Rust runbook](rust/README.md) for the exact CLI sequence and the
+[comparison contract](rust/differential/README.md) for normalization and
+tolerances. On a host with an already installed Rust 1.89+ toolchain, use
+the canonical absolute native bin directory. The last command runs locked
+offline tests, build and the complete comparison from a fresh export.
+
+```sh
+python3 -m unittest -v
+.venv/bin/python -m unittest -v
+python3 -m benchmark
+tmp=$(mktemp -d)
+python3 -m bd demo --report "$tmp/demo.json"
+python3 -m bd replay --report "$tmp/demo.json"
+python3 -B -S verify_offline.py --science --seed 101
+python3 -B -S verify_offline.py --science --seed 202
+python3 -ISB rust/differential/export.py --python-only
+git diff --check 0838926 HEAD
+git diff --check
+python3 -ISB rust/differential/export.py --toolchain /absolute/path/to/installed/toolchain/bin
+```
+
+Resolve any compiler, test or comparison failures and rerun the full export.
+Equivalence requires all 72 actual native comparisons and zero unexplained
+differences. Retain all negative checks. The Rust code has only had static
+review, including local Tree-sitter syntax parsing. Host CPU and memory are
+sampled. A crash can lose time between samples. Manifest pins and local
+anchors require independent custody for stronger guarantees. No live path,
+installation, network research, server operation or push was performed.
 
 # Offline autonomy handoff · 2026-12-16 · 19:01:20 ART · harness-abc
 
