@@ -51,8 +51,10 @@ class MeasuredFaultTests(unittest.TestCase):
         self.assertNotEqual(first["session"], second["session"])
         self.assertNotEqual(first["state_sha256"], second["state_sha256"])
         second["state_sha256"] = first["state_sha256"]
+        packet = {k: second[k] for k in ("request_sha256", "simulated_tokens", "report", "state_sha256")}
+        second["receipt_sha256"] = digest([second["workspace"], packet])
         cycle["rows_sha256"] = digest(cycle["rows"])
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "checkpoint reused"):
             controller.verify_measured(cycle)
 
     def test_recomputed_summary_cannot_hide_impossible_status(self):
