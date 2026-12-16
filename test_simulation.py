@@ -3,11 +3,28 @@ import unittest
 from unittest.mock import patch
 
 from benchmark import preview
+from harness.runtime import Runtime
 from mock_provider import ScriptedProvider
 from simulation import simulate
 
 
 class SimulationTests(unittest.TestCase):
+    def test_c_reconciles_bad_replies_only_when_usage_is_known(self):
+        for usage, expected in ((2, "failed"), (None, "pending")):
+            states = []
+
+            class TrackedRuntime(Runtime):
+                def __init__(self, *args, **kwargs):
+                    super().__init__(*args, **kwargs)
+                    states.append(self)
+
+            with self.subTest(usage=usage), patch("harness.runtime.Runtime", TrackedRuntime), \
+                    patch.object(ScriptedProvider, "propose", return_value=(None, usage)):
+                trials = simulate()["summary"]["trials"]
+                self.assertEqual(len(states), 6)
+                self.assertTrue(all(state.status == expected for state in states))
+                self.assertTrue(all(not trial["success"] for trial in trials))
+
     def test_cycle_has_neutral_limits_private_capabilities_and_deterministic_replay(self):
         with patch("socket.socket", side_effect=AssertionError), \
                 patch("subprocess.Popen", side_effect=AssertionError):

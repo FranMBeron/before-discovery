@@ -11,6 +11,14 @@ from metering import LimitError, Meter, UnverifiedTokens
 from mock_provider import ScriptedProvider
 
 
+class _InvalidProposal(ValueError):
+    """The provider confirmed its token charge but returned unusable content."""
+
+    def __init__(self, used):
+        self.used = used
+        super().__init__("invalid scripted proposal")
+
+
 def _work(meter, kind, operation):
     # Invented deltas. One tick per operation. Project one input and one output
     # token for a provider call, subject to confirmation by its receipt.
@@ -32,7 +40,7 @@ def _propose(provider, prompt, tokens):
             or type(receipt[1]) is not int or receipt[1] != 2):
         raise UnverifiedTokens("expected two scripted tokens")
     if type(receipt[0]) is not dict:
-        raise ValueError("invalid scripted proposal")
+        raise _InvalidProposal(receipt[1])
     return receipt
 
 
@@ -82,8 +90,12 @@ def _with_runtime(assignment, allocation, plan, provider, prompt, meter):
             allocation.tools, plan["shared"]["limits"]["tokens"], Policy(1, 512, 2))
     runtime = _work(meter, "planning", lambda: Runtime(*args))
     request = _work(meter, "planning", runtime.reserve_next)
-    reply, used = _work(meter, "provider", lambda: _propose(
-        provider, prompt + request.payload["context"], request.tokens))
+    try:
+        reply, used = _work(meter, "provider", lambda: _propose(
+            provider, prompt + request.payload["context"], request.tokens))
+    except _InvalidProposal as error:
+        _work(meter, "planning", lambda: runtime.reconcile(request.action, error.used, {"failed": True}))
+        raise
     _work(meter, "planning", lambda: runtime.submit(request.action, used, reply))
     work = _work(meter, "planning", runtime.reserve_next)
     if work is None:
