@@ -86,10 +86,10 @@ def _sync(directory):
         os.close(fd)
 
 
-def _allocation(root):
+def _allocation(root, destination=None):
     # Detect swapping even empty private homes or another slot's identical raw
     # copy. This local binding does not attest a coordinated rewrite.
-    h = sha256(os.fsencode(root))
+    h = sha256(os.fsencode(destination or root))
     for item in (root, *(root / name for name in _PRIVATE), root / "raw.fits"):
         info = item.lstat()
         h.update(f"/{info.st_dev}/{info.st_ino}".encode())
@@ -99,12 +99,18 @@ def _allocation(root):
 def prepare(root, raw):
     """Allocate once. Return the logical input bytes staged."""
     root = _root(root, raw)
-    root.mkdir(mode=0o700)
+    if os.path.lexists(root):
+        raise FileExistsError(root)
+    # A partial allocation is never visible at the worker path. A lost
+    # claim leaves its staging directory quarantined for reconciliation.
+    staging = root.with_name("." + root.name + ".staging")
+    staging.mkdir(mode=0o700)
     for name in _PRIVATE:
-        (root / name).mkdir(mode=0o700)
-    _write(root / "raw.fits", raw, 0o400)
-    _write(root / "allocation", _allocation(root), 0o400)
-    _sync(root)
+        (staging / name).mkdir(mode=0o700)
+    _write(staging / "raw.fits", raw, 0o400)
+    _write(staging / "allocation", _allocation(staging, root), 0o400)
+    _sync(staging)
+    os.rename(staging, root)
     _sync(root.parent)
     verify(root, raw)
     return len(raw)

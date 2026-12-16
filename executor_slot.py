@@ -18,6 +18,10 @@ def same(actual, expected):
         raise ValueError("evidence does not match frozen trial")
 
 
+class Denied(ValueError):
+    """A valid reservation does not fit within the remaining allowance."""
+
+
 class Slot:
     """Fold durable receipts into a fresh participant, without repeating work."""
 
@@ -46,9 +50,23 @@ class Slot:
     def request(self):
         if self.status:
             raise ValueError("work after completion")
+        planning = self.ready and self.decision is None
+        spent = resources.total(self.charges)
+        hold = resources.remaining(self.limits, spent)
+        if planning:
+            spec = self.deps.provider.identity()
+            hold.update(tokens=spec["tokens"], cost=spec["cost"], data_bytes=65536)
+            if self.harness and self.harness.runtime.remaining < self.harness.runtime.planning_tokens:
+                raise Denied("C cannot reserve another turn")
+        else:
+            hold.update(tokens=0, cost=0, data_bytes=len(self.raw) + 65536)
+        try:
+            resources.admit(self.limits, spent, hold)
+        except ValueError as exc:
+            raise Denied(str(exc)) from exc
         if not self.ready:
             kind, payload = "setup", {"input_sha256": self.job["input_sha256"]}
-        elif self.decision is None:
+        elif planning:
             retry = self.history and self.history[-1]["op"] == "retry"
             kind, payload = ("retry" if retry else "provider"), self._context()
         else:
@@ -58,20 +76,13 @@ class Slot:
             kind = "coding" if op in CODING else "tool" if op in MEASURE else "control"
             payload = self.decision.copy()
         action = digest([self.protocol, self.session, len(self.charges), kind, payload])
-        spent = resources.total(self.charges)
-        hold = resources.remaining(self.limits, spent)
-        if kind in PLANNING:
-            spec = self.deps.provider.identity()
-            hold.update(tokens=spec["tokens"], cost=spec["cost"], data_bytes=65536)
-        else:
-            hold.update(tokens=0, cost=0, data_bytes=len(self.raw) + 65536)
-        resources.admit(self.limits, spent, hold)
         return dict(action=action, kind=kind, payload=payload, hold=hold)
 
     def invoke(self, request, cancel):
         kind, payload = request["kind"], request["payload"]
         if kind == "setup":
             return dict(data_bytes=self.deps.workspace.prepare(self.home, self.raw))
+        self.check_home()
         if kind in PLANNING:
             decision = policy.scripted(payload, self.deps.mission.choose, self.scenario)
             fault = self.scenario if self.scenario in INVALID and len(self.history) == 1 else None
@@ -80,7 +91,6 @@ class Slot:
         if kind == "coding":
             return self.deps.workspace.perform(self.home, self.raw, payload, cancel=cancel)
         if kind == "tool":
-            self.deps.workspace.verify(self.home, self.raw, self.edit)
             return self.deps.mission.observe(self.raw, payload)
         return dict(accepted=True)
 
@@ -94,9 +104,9 @@ class Slot:
         result, usage = receipt["result"], receipt["usage"]
         same(receipt, dict(action=request["action"], result=result, usage=usage))
         same(usage, dict(usage, **self.logical(request, result)))
-        resources.admit(self.limits, resources.total(self.charges), usage)
-        if any(value > request["hold"][key] for key, value in usage.items()):
-            raise ValueError("receipt exceeded reservation")
+        # A known overspend must survive restart and cannot buy another grant.
+        resources.total([usage])
+        overrun = any(value > request["hold"][key] for key, value in usage.items())
         kind, payload = request["kind"], request["payload"]
         if kind == "setup":
             same(result, dict(data_bytes=len(self.raw)))
@@ -104,12 +114,18 @@ class Slot:
         elif kind in PLANNING:
             self.deps.provider.validate(result, request["action"], self.session, payload)
             decision = result["decision"]
-            policy.validate(decision, self.job["tools"])
-            if self.harness:
-                self.harness.propose(decision, result["tokens"])
-            if decision["op"] == "abstain":
-                self.status = "abstained"
-            self.decision = decision
+            try:
+                policy.validate(decision, self.job["tools"])
+            except ValueError:
+                if self.harness:
+                    self.harness.reject(decision, result["tokens"])
+                self.status = "rejected"
+            else:
+                if self.harness:
+                    self.harness.propose(decision, result["tokens"])
+                if decision["op"] == "abstain":
+                    self.status = "abstained"
+                self.decision = decision
         else:
             op = payload["op"]
             if kind == "coding":
@@ -131,6 +147,8 @@ class Slot:
             elif len(self.history) >= 12:
                 self.status = "step_limit"
         self.charges.append(usage)
+        if overrun:
+            self.status = "budget_exhausted"
 
     def check_home(self, pending=None):
         if self.ready:
@@ -206,6 +224,7 @@ def drive(deps, protocol, job, raw, limits, home, journal, *, verify=False,
                 return seal("pending")
             if pending["stage"] == "recorded":
                 slot.apply(request, pending["receipt"])
+                slot.check_home()
                 journal.settle()
                 pending = None
         while not slot.status:
@@ -214,7 +233,10 @@ def drive(deps, protocol, job, raw, limits, home, journal, *, verify=False,
             if deadline.is_set():
                 return seal("cancelled" if deadline.reason == "cancelled" else "budget_exhausted")
             if not pending:
-                request = slot.request()
+                try:
+                    request = slot.request()
+                except Denied:
+                    return seal("budget_exhausted")
                 if not journal.prepare(request):
                     raise ValueError("duplicate reservation")
                 checkpoint("prepared", job, request)
@@ -238,6 +260,7 @@ def drive(deps, protocol, job, raw, limits, home, journal, *, verify=False,
             journal.record(receipt)
             checkpoint("recorded", job, request)
             slot.apply(request, receipt)
+            slot.check_home()
             journal.settle()
             checkpoint("settled", job, request)
             if deadline.is_set():

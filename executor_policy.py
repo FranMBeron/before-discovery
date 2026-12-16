@@ -11,8 +11,10 @@ BRIEF = ("Check and revise the calibration policy. Probe offsets +2 and -2, "
 
 
 def operations(tools):
-    return {k: list(v) for k, v in dict(COMMON, **{
-        "stack" if tools else "raw": OFFSETS}).items()}
+    available = dict(COMMON, raw=OFFSETS)
+    if tools:
+        available["stack"] = OFFSETS
+    return {k: list(v) for k, v in available.items()}
 
 
 def validate(decision, tools):
@@ -133,6 +135,9 @@ class Harness:
         if not self.runtime.submit(self.request.action, tokens, proposal) or (
                 self.runtime.status != ("abstained" if op == "abstain" else "ready")):
             raise ValueError("C rejected proposal")
+
+    def reject(self, decision, tokens):
+        self.runtime.reconcile(self.request.action, tokens, {"rejected_sha256": digest(decision)})
 
     def authorize(self, decision):
         plan = self.reserve("tool")

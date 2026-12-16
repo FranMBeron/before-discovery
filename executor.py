@@ -22,7 +22,7 @@ from ledger import _read_object, atomic_write, digest, file_digest
 
 _FAULTS = ("retry", "retry", "retry", "abstain", "unknown", "alias", "malformed",
            "fallback", "missing_result", "missing_replay", None, None, "crash")
-_MODULES = ("executor executor_slot executor_report archives executor_recovery executor_policy executor_resources "
+_MODULES = ("executor executor_slot executor_report archives geometry executor_recovery executor_policy executor_resources "
             "executor_workspace executor_provider executor_mission codex_transport "
             "planner_transport preflight observer ledger acquisition mission_fixture "
             "mission_check mission_tools tool_registry harness/__init__ harness/budget "
@@ -135,6 +135,13 @@ def execute(root, pin, *, mode="run", deps=Dependencies(), cancel=None, checkpoi
     with _open(root, pin, deps) as (manifest, scenes, journals):
         if mode == "run" and any(j.records or j.outcome for j in journals):
             raise ValueError("use resume for existing work")
+        sealed = [j.outcome is not None for j in journals]
+        if os.path.lexists(root / "report.json") and not all(sealed):
+            raise ValueError("report without completed journals")
+        if not all(sealed):
+            for later in journals[sealed.index(False)+1:]:
+                if later.outcome or later.records:
+                    raise ValueError("nonserial assignment history")
         slots = []
         for job, journal in zip(manifest["assignments"], journals):
             raw, _ = scenes[job["block"]]
