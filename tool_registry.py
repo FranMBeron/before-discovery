@@ -2,12 +2,15 @@
 from dataclasses import dataclass
 import re
 from types import MappingProxyType
-from typing import Callable, Iterable, Protocol
+from typing import Callable, Iterable, Optional, Protocol
 
 from ledger import digest
 
 
 class Registry(Protocol):
+    @property
+    def implementation_sha256(self) -> Optional[str]: ...
+
     @property
     def input_sha256(self) -> str: ...
 
@@ -59,7 +62,8 @@ class ToolRegistry:
     Handlers receive only validated integer keyword arguments.
     """
 
-    def __init__(self, input_sha256: str, operations: Iterable[Operation]):
+    def __init__(self, input_sha256: str, operations: Iterable[Operation], *,
+                 implementation_sha256: Optional[str] = None):
         if (type(input_sha256) is not str or not re.fullmatch("[0-9a-f]{64}", input_sha256)
                 or input_sha256 == "0" * 64):
             raise ValueError("expected a nonzero input digest")
@@ -70,9 +74,14 @@ class ToolRegistry:
             entries[op.name] = op
         self._operations = MappingProxyType(entries)
         self._digest = input_sha256
+        self._implementation = implementation_sha256
         schema = {op.name: {a.name: [a.minimum, a.maximum] for a in op.arguments}
                   for op in entries.values()}
         self._registry_sha256 = digest({"schema": 1, "integer_arguments": schema})
+
+    @property
+    def implementation_sha256(self) -> Optional[str]:
+        return self._implementation
 
     @property
     def input_sha256(self) -> str:

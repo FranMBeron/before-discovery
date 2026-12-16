@@ -1,9 +1,10 @@
-"""C proposal policy for an integer-valued prediction and a registered tool."""
+"""C proposal policy for a domain prediction and a registered tool."""
 from copy import deepcopy
 from dataclasses import dataclass
 
 from tool_registry import Registry
 from .memory import Memory
+from .jsonutil import check_json
 
 
 @dataclass(frozen=True)
@@ -18,18 +19,22 @@ class Policy:
                 raise ValueError("positive integer planning bounds required")
 
 
-def validate_proposal(raw: dict, registry: Registry, memory: Memory, remaining: int) -> dict:
+def validate_proposal(raw: dict, registry: Registry, memory: Memory, remaining: int, *, domain=None) -> dict:
     """Accept only a bounded operation. Text is never interpreted as code."""
     fields = {"name", "arguments", "refs", "prediction", "max_tokens", "stop"}
     if type(raw) is not dict or raw.keys() != fields:
         raise ValueError("invalid proposal fields")
     if type(raw["stop"]) is not str or raw["stop"] not in ("match", "always"):
         raise ValueError("unknown stopping rule")
-    if type(raw["prediction"]) is not int:
-        raise ValueError("expected an integer prediction")
+    check_json(raw)
     cost = raw["max_tokens"]
     if type(remaining) is not int or type(cost) is not int or not 0 < cost <= remaining:
         raise ValueError("proposal exceeds available tokens or has invalid cost")
     memory.validate_refs(raw["refs"])
     registry.validate(raw["name"], raw["arguments"])
+    if domain is None:
+        domain = getattr(registry, "domain", None)
+    if domain is None:
+        raise ValueError("missing prediction contract")
+    domain.validate_prediction(raw["name"], raw["prediction"])
     return deepcopy(raw)

@@ -1,8 +1,23 @@
 """Shared B/C tool boundary. Only invented paired integer sequences are supported."""
-from ledger import digest
+from ledger import digest, file_digest
 from tool_registry import IntegerArgument, Operation, Registry, ToolRegistry
 
 __all__ = ["Registry", "SyntheticTools"]
+
+
+class ArithmeticDomain:
+    version = "arithmetic.v1"
+    implementation_sha256 = file_digest(__file__)
+
+    def validate_prediction(self, name, prediction):
+        if name != "pair_sum.v1" or type(prediction) is not int:
+            raise ValueError("expected a pair sum prediction")
+
+    def assess(self, prediction, result):
+        if (result.keys() != {"value", "control"}
+                or any(type(x) is not int for x in result.values())):
+            raise ValueError("invalid integer result")
+        return f"value={result['value']}", result["value"] == prediction
 
 
 class SyntheticTools(ToolRegistry):
@@ -25,4 +40,6 @@ class SyntheticTools(ToolRegistry):
 
         index = IntegerArgument("index", 0, len(samples) - 2)
         frozen = {"samples": list(samples), "controls": list(controls)}
-        super().__init__(digest(frozen), [Operation("pair_sum.v1", (index,), pair_sum)])
+        self.domain = ArithmeticDomain()
+        super().__init__(digest(frozen), [Operation("pair_sum.v1", (index,), pair_sum)],
+                         implementation_sha256=file_digest(__file__))

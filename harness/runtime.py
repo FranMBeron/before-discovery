@@ -2,12 +2,14 @@
 from copy import deepcopy
 from dataclasses import asdict, dataclass
 import re
+import json
 from typing import Optional
 
 from ledger import digest
 from tool_registry import Registry
 from .budget import ActionId
 from .checkpoint import TrialStore
+from .domain import Domain, fingerprint
 from .jsonutil import check_json
 from .memory import Memory
 from .planning import Policy, validate_proposal
@@ -25,7 +27,7 @@ class Runtime:
     """Rebuild from trusted worker receipts. Completion still requires external scoring."""
 
     def __init__(self, path, trial_id: str, protocol_sha256: str, registry: Registry,
-                 token_limit: int, policy: Policy, *, resume=False):
+                 token_limit: int, policy: Policy, *, domain: Optional[Domain] = None, resume=False):
         if (type(protocol_sha256) is not str or not re.fullmatch("[a-f0-9]{64}", protocol_sha256)
                 or not int(protocol_sha256, 16) or type(policy) is not Policy):
             raise ValueError("expected a frozen protocol and policy")
@@ -38,7 +40,9 @@ class Runtime:
             raise ValueError("invalid tool registry fingerprint")
         self._policy = policy
         self._limit = token_limit
-        binding = digest(["runtime-v3", protocol_sha256, self._schema, asdict(policy)])
+        self._domain = domain if domain is not None else getattr(registry, "domain", None)
+        self._contract = fingerprint(self._domain, registry)
+        binding = digest(["runtime-v4", protocol_sha256, self._schema, self._contract, asdict(policy)])
         self._origin = digest([trial_id, binding, self._input, token_limit])
         factory = TrialStore.resume if resume else TrialStore.create
         self._store = factory(path, trial_id, binding, self._input, token_limit)
@@ -46,7 +50,8 @@ class Runtime:
 
     def _check_input(self):
         if (self._registry.input_sha256 != self._input
-                or self._registry.registry_sha256 != self._schema):
+                or self._registry.registry_sha256 != self._schema
+                or fingerprint(self._domain, self._registry) != self._contract):
             raise ValueError("registered inputs or tool schema changed during trial")
 
     def _restore(self):
@@ -128,8 +133,9 @@ class Runtime:
             if receipt.keys() != {"proposal"}:
                 raise ValueError("expected a planning receipt")
             self._plan = validate_proposal(receipt["proposal"], self._registry,
-                                           self._memory, remaining)
-            self._memory.hypothesize(key, str(self._plan["prediction"]), self._plan["refs"])
+                                           self._memory, remaining, domain=self._domain)
+            prediction = json.dumps(self._plan["prediction"], sort_keys=True, allow_nan=False)
+            self._memory.hypothesize(key, prediction, self._plan["refs"])
             return
 
         if failed:
@@ -138,12 +144,11 @@ class Runtime:
                 self._status = "failed"
         else:
             result = receipt.get("result")
-            if (receipt.keys() != {"result"} or type(result) is not dict
-                    or result.keys() != {"value", "control"}
-                    or any(type(x) is not int for x in result.values())):
-                raise ValueError("invalid integer tool result")
-            ref = self._memory.observe(key, f"value={result['value']}", result)
-            match = result["value"] == self._plan["prediction"]
+            if receipt.keys() != {"result"} or type(result) is not dict:
+                raise ValueError("invalid tool result")
+            check_json(result)
+            summary, match = self._domain.assess(self._plan["prediction"], result)
+            ref = self._memory.observe(key, summary, result)
             self._memory.resolve(f"plan-{self._step}", match, [ref])
             if match or self._plan["stop"] == "always":
                 self._result = result
@@ -175,7 +180,8 @@ class Runtime:
             raise ValueError("invalid planning usage")
         try:
             validated = validate_proposal(proposal, self._registry, self._memory,
-                                          self.remaining + self._store.reserved - used)
+                                          self.remaining + self._store.reserved - used,
+                                          domain=self._domain)
         except ValueError:
             return self.reconcile(action, used, {"rejected_sha256": digest(proposal)})
         return self.reconcile(action, used, {"proposal": validated})
