@@ -66,6 +66,14 @@ class Workbench:
         self._frames = raw["frames"]
         self._program = None
 
+    def restore(self, edit, confirmation):
+        """Materialize an already charged edit when reconstructing private state."""
+        if (edit.keys() != {"op", "program"} or edit["op"] != "write"
+                or confirmation != {"program_sha256": digest(edit["program"])}):
+            raise ValueError("inconsistent editor receipt")
+        _compute(edit["program"], {"x": 1., "y": 1.}, validate=True)
+        self._program = deepcopy(edit["program"])
+
     def run(self, request):
         if type(request) is not dict:
             raise ValueError("expected structured coding action")
