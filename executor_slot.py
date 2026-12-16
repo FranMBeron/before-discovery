@@ -1,0 +1,246 @@
+"""One serial slot. The journal owns dispatch authority, never the participant."""
+from copy import deepcopy
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import executor_policy as policy
+import executor_resources as resources
+from ledger import digest
+
+CODING = ("edit", "read", "test")
+MEASURE = ("raw", "stack")
+PLANNING = ("provider", "retry")
+INVALID = ("alias", "fallback", "unknown", "malformed")
+
+
+def same(actual, expected):
+    if digest(actual) != digest(expected):
+        raise ValueError("evidence does not match frozen trial")
+
+
+class Slot:
+    """Fold durable receipts into a fresh participant, without repeating work."""
+
+    def __init__(self, deps, protocol, job, raw, limits, home, scratch):
+        self.deps, self.job, self.raw = deps, job, raw
+        self.limits, self.home, self.protocol = limits, home, protocol
+        self.history, self.samples, self.charges = [], [], []
+        self.status = self.decision = self.edit = self.submission = None
+        self.ready = False
+        self.scenario = job["scenario"]
+        self.session = job["session"]
+        self.harness = (policy.Harness(scratch / "c", self.session, protocol,
+                                       job["input_sha256"], limits["tokens"])
+                        if job["arm"] == "C" else None)
+
+    def _context(self):
+        view = dict(brief=policy.BRIEF, input_sha256=self.job["input_sha256"],
+                    operations=policy.operations(self.job["tools"]), turn=len(self.history))
+        if self.harness:
+            plan = self.harness.reserve("plan")
+            view.update(memory=plan["context"], remaining=plan["remaining"])
+        else:
+            view["history"] = deepcopy(self.history)
+        return view
+
+    def request(self):
+        if self.status:
+            raise ValueError("work after completion")
+        if not self.ready:
+            kind, payload = "setup", {"input_sha256": self.job["input_sha256"]}
+        elif self.decision is None:
+            retry = self.history and self.history[-1]["op"] == "retry"
+            kind, payload = ("retry" if retry else "provider"), self._context()
+        else:
+            if self.harness:
+                self.harness.authorize(self.decision)
+            op = self.decision["op"]
+            kind = "coding" if op in CODING else "tool" if op in MEASURE else "control"
+            payload = self.decision.copy()
+        action = digest([self.protocol, self.session, len(self.charges), kind, payload])
+        spent = resources.total(self.charges)
+        hold = resources.remaining(self.limits, spent)
+        if kind in PLANNING:
+            spec = self.deps.provider.identity()
+            hold.update(tokens=spec["tokens"], cost=spec["cost"], data_bytes=65536)
+        else:
+            hold.update(tokens=0, cost=0, data_bytes=len(self.raw) + 65536)
+        resources.admit(self.limits, spent, hold)
+        return dict(action=action, kind=kind, payload=payload, hold=hold)
+
+    def invoke(self, request, cancel):
+        kind, payload = request["kind"], request["payload"]
+        if kind == "setup":
+            return dict(data_bytes=self.deps.workspace.prepare(self.home, self.raw))
+        if kind in PLANNING:
+            decision = policy.scripted(payload, self.deps.mission.choose, self.scenario)
+            fault = self.scenario if self.scenario in INVALID and len(self.history) == 1 else None
+            return self.deps.provider.plan(request["action"], self.session, deepcopy(payload),
+                                           decision, fault=fault, cancel=cancel)
+        if kind == "coding":
+            return self.deps.workspace.perform(self.home, self.raw, payload, cancel=cancel)
+        if kind == "tool":
+            self.deps.workspace.verify(self.home, self.raw, self.edit)
+            return self.deps.mission.observe(self.raw, payload)
+        return dict(accepted=True)
+
+    def logical(self, request, result):
+        if request["kind"] in PLANNING:
+            return dict(tokens=result["tokens"], cost=result["cost"], data_bytes=result["bytes"])
+        count = len(self.raw) if request["kind"] == "tool" else result.get("data_bytes", 0)
+        return dict(tokens=0, cost=0, data_bytes=count)
+
+    def apply(self, request, receipt):
+        result, usage = receipt["result"], receipt["usage"]
+        same(receipt, dict(action=request["action"], result=result, usage=usage))
+        same(usage, dict(usage, **self.logical(request, result)))
+        resources.admit(self.limits, resources.total(self.charges), usage)
+        if any(value > request["hold"][key] for key, value in usage.items()):
+            raise ValueError("receipt exceeded reservation")
+        kind, payload = request["kind"], request["payload"]
+        if kind == "setup":
+            same(result, dict(data_bytes=len(self.raw)))
+            self.ready = True
+        elif kind in PLANNING:
+            self.deps.provider.validate(result, request["action"], self.session, payload)
+            decision = result["decision"]
+            policy.validate(decision, self.job["tools"])
+            if self.harness:
+                self.harness.propose(decision, result["tokens"])
+            if decision["op"] == "abstain":
+                self.status = "abstained"
+            self.decision = decision
+        else:
+            op = payload["op"]
+            if kind == "coding":
+                same(result, self.deps.workspace.replay(self.raw, payload, self.edit))
+                self.edit = result["value"]
+            elif kind == "tool":
+                if result["input_sha256"] != self.job["input_sha256"] or result["dx"] != payload["value"]:
+                    raise ValueError("misbound measurement")
+                self.samples.append(result)
+            else:
+                same(result, dict(accepted=True))
+            if self.harness:
+                self.harness.reconcile(result)
+            self.history.append(dict(op=op, result=policy.summary(result)))
+            self.decision = None
+            if op == "submit":
+                self.submission = payload
+                self.status = "submitted"
+            elif len(self.history) >= 12:
+                self.status = "step_limit"
+        self.charges.append(usage)
+
+    def check_home(self, pending=None):
+        if self.ready:
+            edit = pending.get("value") if pending and pending.get("op") == "edit" else None
+            self.deps.workspace.verify(self.home, self.raw, self.edit, pending=edit)
+        elif self.home.exists():
+            if pending is None:
+                raise ValueError("unexpected workspace")
+            self.deps.workspace.verify(self.home, self.raw)
+
+    def outcome(self, status, overhead):
+        usage = resources.total(self.charges + [overhead])
+        return dict(status=status, observed=usage, overhead=overhead,
+                    transcript=digest(self.history), submission=self.submission,
+                    runtime=digest(self.harness.runtime.records) if self.harness else None)
+
+
+def _restore(slot, journal):
+    """Consume each settled receipt once in memory. Return outstanding work."""
+    pending = None
+    for row in journal.records:
+        request = slot.request()
+        same(request, row["request"])
+        if row["stage"] != "settled":
+            pending = row
+            break
+        slot.apply(request, row["receipt"])
+    slot.check_home(pending["request"]["payload"] if pending and pending["stage"] != "prepared" else None)
+    return pending
+
+
+def _audit(slot, journal, pending):
+    outcome = journal.outcome
+    if not outcome:
+        raise ValueError("missing slot outcome")
+    status = outcome["status"]
+    if status == "pending":
+        if not pending or pending["stage"] not in ("claimed", "recorded"):
+            raise ValueError("missing outstanding claim")
+    elif status not in ("cancelled", "budget_exhausted"):
+        if pending or status != slot.status or status is None:
+            raise ValueError("incomplete trial")
+        resources.admit(slot.limits, outcome["observed"], resources.total([]))
+    same(outcome, slot.outcome(status, outcome["overhead"]))
+    return slot
+
+
+def drive(deps, protocol, job, raw, limits, home, journal, *, verify=False,
+          cancel=None, checkpoint=lambda *args: None):
+    """Reopen without worker calls for sealed trials, even after a lost ACK."""
+    start = resources.sample()
+    with TemporaryDirectory() as scratch:
+        slot = Slot(deps, protocol, job, raw, limits, home, Path(scratch))
+        pending = _restore(slot, journal)
+        if verify or journal.outcome is not None:
+            return _audit(slot, journal, pending)
+
+        def seal(status):
+            overhead = resources.delta(clock)
+            outcome = slot.outcome(status, overhead)
+            if status != "pending":
+                try:
+                    resources.admit(limits, outcome["observed"], resources.total([]))
+                except ValueError:
+                    outcome["status"] = "budget_exhausted"
+            journal.seal(outcome)
+            return slot
+
+        clock = start
+        if pending:
+            request = pending["request"]
+            if pending["stage"] == "claimed":
+                return seal("pending")
+            if pending["stage"] == "recorded":
+                slot.apply(request, pending["receipt"])
+                journal.settle()
+                pending = None
+        while not slot.status:
+            spent = resources.total(slot.charges)
+            deadline = resources.deadline(clock, resources.remaining(limits, spent), cancel)
+            if deadline.is_set():
+                return seal("cancelled" if deadline.reason == "cancelled" else "budget_exhausted")
+            if not pending:
+                request = slot.request()
+                if not journal.prepare(request):
+                    raise ValueError("duplicate reservation")
+                checkpoint("prepared", job, request)
+            pending = None
+            if deadline.is_set():
+                return seal("cancelled" if deadline.reason == "cancelled" else "budget_exhausted")
+            if not journal.claim():
+                raise ValueError("duplicate dispatch")
+            checkpoint("claimed", job, request)
+            try:
+                if deadline.is_set():
+                    return seal("pending")
+                result = slot.invoke(request, deadline)
+            except (ValueError, InterruptedError, TimeoutError):
+                # No trusted receipt. The amount spent cannot be inferred.
+                return seal("pending")
+            checkpoint("returned", job, request)
+            usage = resources.delta(clock, **slot.logical(request, result))
+            clock = resources.sample()
+            receipt = dict(action=request["action"], result=result, usage=usage)
+            journal.record(receipt)
+            checkpoint("recorded", job, request)
+            slot.apply(request, receipt)
+            journal.settle()
+            checkpoint("settled", job, request)
+            if deadline.is_set():
+                return seal("cancelled" if deadline.reason == "cancelled" else "budget_exhausted")
+        slot.check_home()
+        return seal(slot.status)
