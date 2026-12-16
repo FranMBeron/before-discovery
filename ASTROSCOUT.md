@@ -23,8 +23,11 @@ The repository reports four Rubin transient registrations on December 2, includi
 - In the [motion tests](https://github.com/haohan-sun/AstroScout/blob/d4dd50ccedf9b0e3c1ecd236620a892153b1f160/README.md), quadratic stacking recovered 11/12 injections versus 10/12 with a linear model and 5/12 with peak linkage. The sample is small. The historical Meyer test recovered six recorded positions after widening coverage. Neither experiment measures completeness for TESS.
 - The [decision-value study](https://github.com/haohan-sun/AstroScout/blob/d4dd50ccedf9b0e3c1ecd236620a892153b1f160/docs/scientific_decision_value.md) tests a finite-hypothesis planner. At one cost setting it used 1.625 instead of 2 logical units on average, but coverage fell from 62.5% to 57.3%. These units are assumed task costs. Cheaper decisions can mean more abstentions. Report both.
 
-## The experiment that would justify our project
+## Implications for evaluation
 
-On the same blinded injection set, compare a fixed method, a deterministic adaptive method and an OpenAI-assisted method. Each gets the same pixels, masks, compute ceiling and permitted operators. A separate evaluator keeps the injected coordinates and negative labels. Freeze the proposed method before accessing the evaluation set. Report recovery as a function of brightness and sky density, false positives per searched area, astrometric residuals, completed and deferred fields, elapsed time, GPU seconds and inference usage.
-
-A useful result could be a reusable method that improves recovery in dense fields and replays without an account. If the model adds cost without measurable gain, keep the fixed method as default. Preserve failures. Community contributions should include independently reproducible negative searches with a sensitivity estimate, so another investigator can see which regions still merit a deeper search.
+The [A/B/C protocol](PROTOCOL.md) holds GPT-6.3 Astra constant and measures the
+incremental benefits of astronomy tools and harness orchestration. Use paired
+hidden injections and empty controls, with an independent evaluator. Fixed
+and deterministic adaptive algorithms can check individual components outside
+the primary comparison. Report unsuccessful runs, overhead and uncertainty
+alongside any improvement in recovery.

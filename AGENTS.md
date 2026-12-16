@@ -1,18 +1,41 @@
-# Before Discovery · Engineering handoff
+# Before Discovery · T3 Code development instructions
 
-Read README.md, MISSION.md and ASTROSCOUT.md first. Work toward an independently reproducible directed recovery of 2026 ED138 in TESS Sector 12. Keep public docs and code in English. Run python3 -m unittest -v at baseline and after changes. Preserve offline demo and replay.
+Build a reusable research harness and the A/B/C comparison protocol. Read
+[ARCHITECTURE.md](ARCHITECTURE.md) and [PROTOCOL.md](PROTOCOL.md) before editing.
+These instructions supersede the Mission 001 handoff and the historical next
+steps in runs/CHECKPOINT.md. MISSION.md is a deferred server case study.
 
-## First development session
+## Work permitted in this checkout
 
-1. Inspect the checkout. Record the baseline and a small ordered checklist. Create a feature branch. Implement working increments and tests, then continue until the first real-data milestone is reached or blocked. Keep local commits small. Never force-push.
-2. Introduce a versioned observation manifest and run ledger. Include target designation, orbit solution and observation cutoff, observer, frame, time scale, exposure IDs, data product, checksums, WCS, masks, configuration, engine revision, trials and measured costs. Use atomic writes, invalidate dependent results on input changes and test interruption/resume.
-3. Build read-only JPL Horizons and MAST adapters for Mission 001. Test response parsing on small offline fixtures and fail on ambiguous identity, observer, epoch or calibration. Pin scientific dependencies in a project-local environment. Keep network tests opt-in. Perform a bounded public metadata query and obtain the smallest useful real cutout when accessible. Record source URLs, checksums and failures under runs/. Respect service limits. Avoid bulk downloads.
-4. Project ephemerides into detector coordinates with explicit time conversion. Test a synthetic WCS and independent coordinate check. Produce a real path overlay if the metadata and image are valid. Then implement a fixed CPU baseline with controls before comparing planners. Never turn a synthetic fixture or copied paper value into an observed result.
-5. Document reproducible commands, test counts, local artifacts, open problems and the next experiment in a short checkpoint. If archive access fails, continue with offline fixtures, validation and replay. Do not substitute unverified data. Add offline CI after the workflow runs locally.
+- Develop and test offline with invented fixtures, stubbed providers and temporary directories.
+  Treat all existing local observations, prompts, logs and exploratory runs as quarantined.
+  Do not inspect, reuse, modify or promote them into fixtures or benchmark inputs.
+- Do not contact archives, SSH to the server, acquire or process telescope data,
+  run a scientific search, start a live benchmark, call a nested model, rent hardware,
+  publish or push. The user will initiate research separately on the server.
+- T3 uses GPT-6.3 Astra for engineering. A development conversation is never a trial.
+  Preserve the replaceable provider interface. OpenAI is the only live adapter.
+  Tests must work without an account, GPU or network.
+- Keep changes local on the harness branch. Preserve earlier science primitives,
+  the synthetic demo and its offline replay. Do not change system settings.
+  Use English in the repository. Report to Fran in Spanish.
 
-## Boundaries
+## Implementation order
 
-- Python scientific workers first. Keep a narrow serialized interface for a possible Rust CLI and scheduler after measurement. Prefer minimal dependencies and a single-machine design.
-- OpenAI is the only enabled model provider. Keep the Planner protocol replaceable for future Claude and other providers. Separate model proposals from validation, evidence and resource accounting. Never run arbitrary model text as a command. Do not use nested paid model calls for tests.
-- Local project storage only. Keep credentials, FITS files, caches, personal paths and unpublished results out of Git. Do not rent compute, spend API funds, send reports, publish releases or submit candidates automatically. No machine-wide configuration changes.
-- An agent session may end at any time. Resume from persisted evidence and verify hashes before reuse. Keep the protocol reproducible without model access.
+1. Validate the offline experiment plan and its counterbalanced A/B/C assignments.
+   Keep the external observer and evaluator independent of the C runtime.
+2. Implement C-only typed hypotheses, bounded planning, action validation, evidence
+   references, context selection, cost reservation and idempotent checkpoint/resume.
+   Accept only registered actions with validated parameters. Never execute model text.
+3. Build a common observer, mock provider and instrumented synthetic tools. Test
+   isolation, equal limits, failures, missing metrics, interrupted runs and replay.
+   Make the optional astronomy tool API identical for B and C. Give A neither.
+4. Prepare the later server preflight and independent evaluator as offline contracts.
+   Block unpinned models, missing limits, shared state, incomplete isolation, and
+   unfrozen inputs. Stop at software readiness. Never automatically start research.
+
+Run python3 -m unittest -v before and after changes, and .venv/bin/python -m
+unittest -v when available. Check python3 -m benchmark and exercise demo and replay
+using a fresh temporary report path. Keep local commits small. Record engineering
+progress separately from research. Report what works, what remains and which tests
+ran. No scientific claims from synthetic tests.
