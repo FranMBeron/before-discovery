@@ -5,7 +5,7 @@ import re
 from typing import Protocol
 
 from ledger import digest
-from tool_registry import ToolRegistry
+from tool_registry import Registry, ToolRegistry
 
 
 class Domain(Protocol):
@@ -30,9 +30,11 @@ def _identity(fn):
     """Use stable source identities, independent of process IDs and checkout paths."""
     if inspect.ismethod(fn):
         fn = fn.__func__
-    if (not inspect.isfunction(fn) or inspect.iscoroutinefunction(fn)
+    # Two lambdas on one line can share a qualified name and source fragment.
+    if (not inspect.isfunction(fn) or fn.__code__.co_name == "<lambda>"
+            or inspect.iscoroutinefunction(fn)
             or inspect.isgeneratorfunction(fn) or inspect.isasyncgenfunction(fn)
-            or fn in (Domain.validate_prediction, Domain.assess)):
+            or fn in (Domain.validate_prediction, Domain.assess, Registry.validate, Registry.execute)):
         raise ValueError("expected a concrete synchronous Python implementation")
     return [fn.__module__, fn.__qualname__, _source_digest(fn.__code__)]
 
@@ -59,6 +61,15 @@ def fingerprint(domain: Domain, registry) -> str:
         except TypeError as exc:
             raise ValueError("invalid domain method signature") from exc
     classes = [[cls.__module__, cls.__qualname__] for cls in (type(domain), type(registry))]
+    for name in ("validate", "execute"):
+        # Registry instances may have an instrumentation wrapper. Pin the
+        # concrete class dispatch implementation underneath that wrapper.
+        method = getattr(type(registry), name, None)
+        methods[name] = _identity(method)
+        try:
+            inspect.signature(method.__get__(registry)).bind(None, None)
+        except TypeError as exc:
+            raise ValueError("invalid registry method signature") from exc
     handlers = {}
     if isinstance(registry, ToolRegistry):
         # The schema digest intentionally excludes handler selection.

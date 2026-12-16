@@ -112,7 +112,10 @@ class OfflineReplayTests(unittest.TestCase):
                 verify_cycle(changed)
 
     def test_round_trip_and_failures_need_no_execution(self):
-        with patch("fixture_tools.SyntheticTools.execute", side_effect=RuntimeError):
+        def fail(tools, name, arguments):
+            raise RuntimeError
+
+        with patch("fixture_tools.SyntheticTools.execute", fail):
             failed = simulate(seed=13)
         self.assertTrue(any(not row["success"] for row in failed["summary"]["trials"]))
         with patch("simulation.simulate", side_effect=AssertionError), \

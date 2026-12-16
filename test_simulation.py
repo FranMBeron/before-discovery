@@ -50,11 +50,14 @@ class SimulationTests(unittest.TestCase):
             self.assertTrue(row["success"])
 
     def test_corrupt_worker_results_are_not_accepted_as_independent_replay(self):
-        with patch("fixture_tools.SyntheticTools.execute", return_value={"value": 9, "control": 0}):
+        def corrupt(tools, name, arguments):
+            return {"value": 9, "control": 0}
+
+        with patch("fixture_tools.SyntheticTools.execute", corrupt):
             summary = simulate()["summary"]
         for row in summary["trials"]:
             if row["arm"] in "BC":
-                self.assertFalse(row["replay_success"])
+                self.assertIs(row["replay_success"], False)
                 self.assertFalse(row["success"])
 
     def test_all_arms_reject_unverified_provider_usage_and_keep_attempt_cost(self):
@@ -83,7 +86,13 @@ class SimulationTests(unittest.TestCase):
                                   (False, {"return_value": []}),
                                   (False, {"side_effect": IndexError("bad tool")})):
             target = "mock_provider.ScriptedProvider.propose" if provider else "fixture_tools.SyntheticTools.execute"
-            with self.subTest(case=changes), patch(target, **changes):
+            def invalid_tool(tools, name, arguments):
+                if "side_effect" in changes:
+                    raise changes["side_effect"]
+                return changes["return_value"]
+
+            fault = patch(target, **changes) if provider else patch(target, invalid_tool)
+            with self.subTest(case=changes), fault:
                 trials = simulate()["summary"]["trials"]
                 self.assertEqual(len(trials), 18)
                 for row in trials:
@@ -99,7 +108,10 @@ class SimulationTests(unittest.TestCase):
                     simulate()
 
     def test_tool_failures_preserve_assignment_and_charges(self):
-        with patch("fixture_tools.SyntheticTools.execute", side_effect=RuntimeError("synthetic")):
+        def fail(tools, name, arguments):
+            raise RuntimeError("synthetic")
+
+        with patch("fixture_tools.SyntheticTools.execute", fail):
             summary = simulate()["summary"]
         self.assertEqual(len(summary["trials"]), 18)
         for row in summary["trials"]:

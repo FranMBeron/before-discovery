@@ -9,7 +9,7 @@ from harness.domain import Domain
 from harness.planning import Policy
 from harness.runtime import Runtime
 from ledger import digest
-from tool_registry import Operation, ToolRegistry
+from tool_registry import Operation, Registry, ToolRegistry
 
 
 class DomainTests(unittest.TestCase):
@@ -98,6 +98,41 @@ class DomainTests(unittest.TestCase):
         Runtime(*args, tools(original), *self.args[4:], domain=ArithmeticDomain())
         with self.assertRaises(ValueError):
             Runtime(*args, tools(replacement), *self.args[4:], domain=ArithmeticDomain(), resume=True)
+
+    def test_ambiguous_anonymous_code_cannot_be_pinned_for_recovery(self):
+        handlers = (lambda: {"value": 1, "control": 0}, lambda: {"value": 2, "control": 0})
+        for i, handler in enumerate(handlers):
+            tools = ToolRegistry(digest("raw"), [Operation("pair_sum.v1", (), handler)],
+                                 implementation_sha256=digest("same source"))
+            path = self.args[0].with_name(f"unnamed-{i}")
+            with self.subTest(i=i), self.assertRaises(ValueError):
+                Runtime(path, *self.args[1:3], tools, *self.args[4:], domain=ArithmeticDomain())
+            self.assertFalse(path.exists())
+
+    def test_registry_dispatch_implementation_is_part_of_the_contract(self):
+        def replacement(self, name, arguments):
+            return {"value": 2, "control": 0}
+
+        with patch.object(ToolRegistry, "execute", replacement):
+            with self.assertRaises(ValueError):
+                Runtime(*self.args, resume=True)
+
+    def test_registry_stubs_and_invalid_arity_cannot_authorize_stale_inputs(self):
+        class Unchecked(SyntheticTools):
+            validate = Registry.validate
+
+        class EmptyDispatch(SyntheticTools):
+            execute = Registry.execute
+
+        class MissingArguments(SyntheticTools):
+            def validate(self, name):
+                return None
+
+        for cls in (Unchecked, EmptyDispatch, MissingArguments):
+            path = self.args[0].with_name(cls.__name__)
+            tools = cls({"samples": [1, 2], "controls": [1, -1]})
+            with self.subTest(cls=cls.__name__), self.assertRaises(ValueError):
+                Runtime(path, *self.args[1:3], tools, *self.args[4:])
 
     def _first_step(self, runtime, tools, prediction):
         args = {"input_sha256": tools.input_sha256, "index": 0}
