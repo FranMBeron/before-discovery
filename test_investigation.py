@@ -1,0 +1,138 @@
+"""Integration checks of the bounded open investigation, using invented inputs."""
+from copy import deepcopy
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from executor_recovery import Journal
+from executor_report import calibrated
+from executor_resources import LIMITS
+from investigation import Dependencies
+from investigation_slot import Investigation, MAX_STEPS, drive
+from ledger import digest
+import synthetic_fields
+import transport
+
+
+class InvestigationTests(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.raw, self.truth = synthetic_fields.generate(2445, 0)
+        self.job = dict(arm="C", tools=True, input_sha256=self.truth["input_sha256"],
+                        scenario=None, session=digest("private"))
+        self.protocol = digest("test protocol")
+
+    def trial(self, name, strategy="survey", limits=None, deps=None):
+        deps = deps or Dependencies(provider=transport.Fixture(strategy))
+        limits = limits or LIMITS
+        job = dict(self.job, session=digest(name))
+        path = self.root / name
+        binding = dict(job=job, provider=deps.provider.identity(), limits=limits)
+        journal = Journal(path, binding, create=True)
+        args = (deps, self.protocol, job, self.raw, limits, self.root / (name + "-home"))
+        result = drive(*args, journal)
+        with patch("subprocess.Popen", side_effect=AssertionError), \
+                patch.object(transport.Fixture, "turn", side_effect=AssertionError), \
+                patch.object(transport.Fixture, "validate", side_effect=AssertionError), \
+                patch.object(synthetic_fields, "observe", side_effect=AssertionError):
+            for verify in (True, False):
+                reopened = Journal(path, binding)
+                replay = drive(*args, reopened, verify=verify)
+                self.assertEqual(replay.memory, result.memory)
+                self.assertEqual(replay.charges, result.charges)
+                self.assertEqual(replay.samples, result.samples)
+                self.assertEqual(reopened.records, journal.records)
+        return result, journal
+
+    def test_competing_policies_share_brief_and_change_turn_order(self):
+        starts = []
+        steps = set()
+        for strategy in ("survey", "partition"):
+            slot, journal = self.trial(strategy, strategy)
+            self.assertEqual(journal.outcome["status"], "submitted")
+            starts.append(journal.records[1]["request"]["payload"])
+            steps.add(len(slot.history))
+            self.assertEqual(slot.history[0]["op"], "edit" if strategy == "survey" else "stack")
+            self.assertTrue(calibrated(slot.history))
+            verdict = synthetic_fields.score(self.raw, self.truth, slot.samples, slot.submission)
+            self.assertTrue(verdict["passed"])
+            self.assertNotIn(slot.submission["value"], {None, -4, 0, 4})
+            self.assertEqual(slot.memory["status"], "submitted")
+            self.assertTrue(all(p["ref"] in slot.submission["refs"] for p in slot.memory["hypotheses"]))
+        self.assertEqual(starts[0], starts[1])
+        self.assertGreater(len(steps), 1)
+
+    def test_reservation_denial_and_voluntary_stop_are_distinct(self):
+        for arm in "ABC":
+            self.job.update(arm=arm, tools=arm != "A")
+            for cap, reason in ((0, "budget_exhausted"), (4, "stopped")):
+                slot, journal = self.trial(arm + str(cap), limits=dict(LIMITS, cost=cap))
+                self.assertEqual(journal.outcome["status"], reason)
+                self.assertIsNone(slot.submission)
+                self.assertEqual(journal.outcome["observed"]["cost"], 0 if not cap else 2)
+                self.assertEqual(len(journal.records), 1 if not cap else 3)
+
+    def test_dishonest_receipt_is_not_saved_as_a_zero_cost_turn(self):
+        class BadBill(transport.Fixture):
+            def turn(self, *args, **kwargs):
+                return dict(super().turn(*args, **kwargs), cost=0)
+
+            def validate(self, *args, **kwargs):
+                pass
+        _, journal = self.trial("altered", deps=Dependencies(provider=BadBill()))
+        self.assertEqual(journal.outcome["status"], "pending")
+        row = journal.records[-1]
+        self.assertEqual(row["stage"], "claimed")
+        self.assertIsNone(row["receipt"])
+        self.assertGreater(row["request"]["hold"]["cost"], 0)
+
+    def test_reject_foreign_refs_unsupported_operations_and_out_of_scope_edits(self):
+        for arm in "ABC":
+            job = dict(self.job, arm=arm, tools=arm != "A")
+            slot = Investigation(Dependencies(), self.protocol, job, self.raw, LIMITS, self.root)
+            for decision in (dict(op="submit", value=1, refs=[digest("foreign")]),
+                             dict(op="stop", refs=[digest("foreign")], reason="stop"),
+                             dict(op="abstain", reason="ok", refs=[], command="ignored"),
+                             dict(op="edit", files={"../file": {}}), dict(op="restore", revision=9),
+                             dict(op="read"), dict(op="shell", code="text"), dict(op="plan")):
+                with self.assertRaises(ValueError):
+                    slot._validate(decision)
+            probe = dict(op="stack", start=-10, stop=6, stride=1)
+            if arm == "B":
+                slot._validate(probe)
+            else:
+                with self.assertRaises(ValueError):
+                    slot._validate(probe)
+            if arm != "C":
+                with self.assertRaises(ValueError):
+                    slot._validate(dict(probe, op="raw", plan={}))
+
+    def test_bounded_context_keeps_complete_observations_and_citation_targets(self):
+        slot = Investigation(Dependencies(), self.protocol, self.job, self.raw, LIMITS, self.root)
+        for start in range(-12, -12 + MAX_STEPS - 1):
+            slot.samples.append(synthetic_fields.replay(
+                self.raw, dict(op="raw", start=start, stop=12, stride=1)))
+        before = deepcopy(slot.samples)
+        view = slot._context(LIMITS)
+        self.assertLessEqual(len(json.dumps(view, separators=(",", ":")).encode()),
+                             slot.spec["max_prompt_bytes"])
+        self.assertEqual(view["observations"], before[-len(view["observations"]):])
+        self.assertEqual(slot.samples, before)
+
+    def test_restore_invalidates_test_even_when_restoring_the_same_files(self):
+        rows = [dict(op="edit", result=dict(digest="a")),
+                dict(op="test", result=dict(digest="a", passed=True)),
+                dict(op="read", result=dict(digest="a"))]
+        self.assertTrue(calibrated(rows))
+        rows.append(dict(op="restore", result=dict(digest="b")))
+        self.assertFalse(calibrated(rows))
+        rows.append(dict(op="test", result=dict(digest="b", passed=True)))
+        self.assertTrue(calibrated(rows))
+
+
+if __name__ == "__main__":
+    unittest.main()
