@@ -1,3 +1,60 @@
+# A/B/C executor handoff · 2026-12-16 · 18:06 ART
+
+| Gate | Status | Agents and local revisions | Command and observed evidence | Boundary and next step |
+|---|---|---|---|---|
+| 1 · External controller | PASS | Integrator f5678d8 aec9e3c 05d3ff6 | `.venv/bin/python -m unittest -v test_executor` and the four CLI phases documented in ARCHITECTURE.md. All 18 slots exist before dispatch. Drift, missing authorities and loss of a published report block reuse | Retain the caller's pin independently |
+| 2 · Planning | PASS | Provider 2791145, integrator 5d3a500 bfc5f18 | `python3 -m unittest test_executor_provider test_executor` and both guarded exports. Normal scripts used 10 parsed turns each. Three billed transients per adverse cycle retried once with the same context. Invalid metadata remained pending | Only a disposable Codex JSONL executable, invented revision, usage and prices |
+| 3 · Private files | PASS | Workspace dcedfc2, integrator 93ab9ab 600e240 | `python3 -m unittest test_executor_workspace` and 36 normal slots with failed calibration test, revision and passing child retest. Changed final edits invalidate credit | Fixed policy edits and trusted child fixtures only, same host user |
+| 4 · Generated FITS | PASS | Mission 952f903, integrator 600e240 | `.venv/bin/python -m unittest test_executor_mission` and both seeds. A used raw pixels, B/C shared the stack. Only C rebuilt the runtime and selected signed probes from its evidence. Two empty blocks per seed. Independent checks included 84 offsets, 20 injections, wrong times, halves and centroid | Engineering behavior only. No telescope inputs or scientific inference |
+| 5 · Accounting | PASS | Resources af42ba0, integrator bfc5f18 | `.venv/bin/python -m unittest test_executor_resources test_executor`. Seven limits, zero-cost denial, late receipt, cancellation and 18 scoped Linux observations. Scoring has a separate timer | CPU and RSS are sampled. Logical byte counts exclude integrity and journal traffic. No hard kernel guarantee |
+| 6 · Recovery | PASS | Recovery 631e3f3, integrator aec9e3c 05d3ff6 | `python3 -m unittest test_executor_recovery` plus 10 abrupt controller exits, 2 worker exits and 8 reopens across exports. Rejected altered receipts and rollback of both local journal copies | Lost claims remain reserved. Replacing all copies and anchors together requires independent protection |
+| 7 · Clean exports | PASS | Integrator fafa615, three cross-reviewers finished | Both commands below exported identical Python trees. Four cycles, 72 slots, 1,248 distinct grants across the four runs, 8 independent replays. All six paired blocks retained per contrast in every cycle | Repeat after any source change |
+| Research | BLOCKED | All agents finished | No live provider, network, download, server activity or push. Real use always blocked | See Remaining server work below |
+
+Start 17:24:53 ART. Verification-only cutoff 18:42:53. Hard stop 18:54:53.
+All offline checks finished early. Five native agents worked in two waves.
+Mission reviewed provider and workspace, resources reviewed recovery, and
+recovery reviewed mission and scoring. All three rechecked the fixes.
+The final change records evidence only.
+
+### Final verification
+
+Both clean exports used `fafa6155cd69af7d6d7224191ed7fa417a1261f9`.
+Their 132 committed Python files had the same inventory SHA-256
+`1d1817a94e7f9119a12155ee8398d34fab8613ceb371246c42dfaa4c470d90d1`.
+Python 3.9.6, Astropy 6.0.1 and NumPy 1.26.4 were already installed.
+
+| Check | Standard interpreter | Local venv |
+|---|---|---|
+| Baseline 5cc5e28 | 385 discovered, 31 skipped, 99.275 s | 385 passed, 101.698 s |
+| Direct final | 439 discovered, 42 skipped, 215.200 s | 439 passed, 235.212 s |
+| Clean export 101 | 439 discovered, 42 skipped, 191.080 s | 439 passed, 183.133 s |
+| Clean export 202 | 439 discovered, 42 skipped, 157.979 s | 439 passed, 196.951 s |
+
+```sh
+python3 -m unittest -v
+.venv/bin/python -m unittest -v
+python3 -m benchmark
+tmp=$(mktemp -d)
+python3 -m bd demo --report "$tmp/report.json"
+python3 -m bd replay --report "$tmp/report.json"
+python3 -B -S verify_offline.py --science --seed 101
+python3 -B -S verify_offline.py --science --seed 202
+git diff --check 5cc5e28 HEAD
+git diff --check
+```
+
+Preview returned 18 assignments in six orders. Offline replay matched the
+fresh 523-byte demo. Each normal cycle had 378 claims, 18 fixture passes
+and no unresolved work. Each adverse cycle had 246 claims, 5 controller
+restarts, 3 billed retries, 8 fixture passes, 7 pending claims, 1 abstention,
+1 missing result and 1 missing replay. The CLI fault profile alone omits
+the two additional lost claims caused by the export driver's process exits.
+Each report was checked before resume, reopened twice, then checked again.
+The audit disabled subprocesses and participant observations during those
+four reads. Both seeds matched on all exported counters. Local observations
+are lower bounds across lost intervals and incomplete totals remain unknown.
+
 ## First 30 minutes · 17:54:53 · 2026-12-16 ART · harness-abc c70ecf5
 
 | Gate | Status | Agents and SHA | Commands and counts | Gap and next step |
