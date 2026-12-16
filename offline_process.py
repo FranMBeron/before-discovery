@@ -11,6 +11,7 @@ import time
 from controller import _kill_group
 from dispatch_ledger import LimitError
 from ledger import digest
+from observer import CAMPAIGN_LIMITS, Observer
 
 
 MAX_PACKET = 16384
@@ -29,13 +30,24 @@ class Meter:
     Only the trusted doubles expose complete synthetic token and price deltas.
     """
     def __init__(self, limits, cancel=None):
-        self.limits, self.cancel = limits, cancel
+        if type(limits) is not dict or limits.keys() != CAMPAIGN_LIMITS:
+            raise ValueError("expected all seven campaign ceilings")
+        Observer(limits)
+        self.limits, self.cancel = limits.copy(), cancel
         self.start = time.monotonic()
         self.deadline = self.start + limits["wall_seconds"]
         self._cpu = time.thread_time()
         self.completed = self.current = self.peak = 0
         self.read = self.traffic = 0
         self._billed = (0, 0, 0, 0)
+
+    @property
+    def billed_seconds(self):
+        return self._billed[0]
+
+    @property
+    def bytes_left(self):
+        return self.limits["data_bytes"] - self.read - self.traffic
 
     def observe(self, cpu, peak):
         if (type(cpu) not in (int, float) or not self.current <= cpu <= sys.float_info.max
@@ -44,7 +56,8 @@ class Meter:
         self.current, self.peak = cpu, max(self.peak, peak)
 
     def close(self, usage):
-        self.completed += usage.ru_utime + usage.ru_stime
+        # Different counter resolutions must never refund a prior measurement.
+        self.completed += max(self.current, usage.ru_utime + usage.ru_stime)
         self.current = 0
         self.peak = max(self.peak, usage.ru_maxrss * (1 if sys.platform == "darwin" else 1024))
 
@@ -72,6 +85,8 @@ class Meter:
                     gpu_seconds=0)
 
     def reserve(self, kind, input_size=0):
+        if type(input_size) is not int or input_size < 0:
+            raise ValueError("invalid input size")
         self.check()
         limits = self.limits
         wall, cpu, read, sent = self._billed
@@ -101,7 +116,11 @@ class Channel:
         self.meter = meter
         self.process = None
         self.intent = None
+        self._seen = set()
         data = encode(request)
+        meter.check()
+        if len(data) > 131072 or len(data) >= meter.bytes_left:
+            raise LimitError("insufficient room for worker input and handshake")
         path = root / "request.json"
         with path.open("xb") as stream:
             stream.write(data)
@@ -117,7 +136,13 @@ class Channel:
                 command, cwd=root, env=env, pass_fds=(source.fileno(),), start_new_session=True,
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
         try:
-            self.intent = self.receive()["intent"]
+            packet = self.receive()
+            if (packet.keys() != {"intent"} or type(packet["intent"]) is not dict
+                    or packet["intent"].keys() != {"kind", "payload"}
+                    or packet["intent"]["kind"] != "provider"
+                    or type(packet["intent"]["payload"]) is not dict):
+                raise ValueError("invalid initial worker intent")
+            self.intent = packet["intent"]
         except BaseException:
             self.close()
             raise
@@ -126,26 +151,37 @@ class Channel:
         buf = bytearray()
         with selectors.DefaultSelector() as selector:
             selector.register(self.process.stdout, selectors.EVENT_READ)
-            while len(buf) <= MAX_PACKET:
+            while len(buf) < MAX_PACKET:
                 self.meter.check()
+                space = min(MAX_PACKET - len(buf), self.meter.bytes_left)
+                if space <= 0:
+                    raise LimitError("no remaining worker traffic allowance")
                 if not selector.select(min(0.05, max(0, self.meter.deadline - time.monotonic()))):
                     continue
-                chunk = os.read(self.process.stdout.fileno(), MAX_PACKET + 1 - len(buf))
+                chunk = os.read(self.process.stdout.fileno(), space)
                 if not chunk:
                     raise EOFError("incomplete worker response")
                 self.meter.traffic += len(chunk)
                 buf.extend(chunk)
                 if b"\n" in chunk:
-                    if len(buf) > MAX_PACKET:
-                        break
-                    packet = json.loads(buf)
-                    if encode(packet) + b"\n" != buf:
+                    try:
+                        packet = json.loads(buf)
+                        canonical = encode(packet) + b"\n"
+                    except RecursionError as exc:
+                        raise ValueError("excessive worker response nesting") from exc
+                    if (type(packet) is not dict or canonical != buf
+                            or not {"cpu", "peak"} <= packet.keys()):
                         raise ValueError("malformed response")
                     self.meter.observe(packet.pop("cpu"), packet.pop("peak"))
+                    self.meter.check()
                     return packet
         raise ValueError("worker exceeded packet bound")
 
     def grant(self, action, *, mode="perform", result=None):
+        if (type(action) is not str or not action.strip() or action in self._seen
+                or mode not in ("perform", "transient", "restore")
+                or (type(result) is not dict if mode == "restore" else result is not None)):
+            raise ValueError("invalid or duplicate worker grant")
         grant = dict(mode=mode, action=action, intent=digest(self.intent))
         if mode == "restore":
             grant["result"] = result
@@ -153,9 +189,22 @@ class Channel:
         if len(data) > MAX_PACKET:
             raise ValueError("oversized grant")
         self.meter.check()
-        if self.process.stdin.write(data) != len(data):
-            raise OSError("partial grant")
-        self.meter.traffic += len(data)
+        if len(data) >= self.meter.bytes_left:
+            raise LimitError("insufficient room for grant and reply")
+        self._seen.add(action)
+        # A stalled worker must not block cancellation on a full stdin pipe.
+        with selectors.DefaultSelector() as selector:
+            pipe = self.process.stdin
+            os.set_blocking(pipe.fileno(), False)
+            selector.register(pipe, selectors.EVENT_WRITE)
+            while data:
+                self.meter.check()
+                if selector.select(min(0.05, max(0, self.meter.deadline - time.monotonic()))):
+                    self.meter.check()
+                    written = pipe.write(data)
+                    if written is not None:
+                        self.meter.traffic += written
+                        data = data[written:]
         packet = self.receive()
         if (packet.keys() != {"action", "result", "intent", "status"} or packet["action"] != action
                 or packet["status"] != ("failed" if mode == "transient" else "ok")
@@ -177,8 +226,16 @@ class Channel:
                     if pid:
                         child.returncode = os.waitstatus_to_exitcode(result)
                         self.meter.close(usage)
+                        self.meter.check()
                         if child.returncode:
                             raise EOFError("failed worker exit")
+                        # A trusted worker must terminate after the final
+                        # packet. Reject trailing data and inherited writers.
+                        os.set_blocking(child.stdout.fileno(), False)
+                        extra = child.stdout.read(1)
+                        if extra != b"":
+                            self.meter.traffic += len(extra or b"")
+                            raise ValueError("unexpected data or open worker output")
                         return
                     time.sleep(.001)
         finally:
