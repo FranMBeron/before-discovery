@@ -156,3 +156,44 @@ class RecoveryReviewTests(unittest.TestCase):
             row = trial.run()
         self.assertNotEqual(row["status"], "ok")
         self.assertEqual(issued, [])
+
+    def test_failed_receipt_commit_exposes_remaining_measured_deltas_exactly_once(self):
+        import json
+        import os
+        from agent_audit import observe
+
+        replace = os.replace
+        for job, index in zip(self.jobs, (0, 1, 5)):
+            with self.subTest(index=index):
+                trial = self.trial(job)
+                samples = []
+
+                def interrupt(source, destination):
+                    if Path(destination).name == trial.args[0].name + ".ledger":
+                        records = json.loads(Path(source).read_text())["current"]["records"]
+                        if (len(records) == index+1 and records[-1]["receipt"]
+                                and not records[-1]["settled"] and not samples):
+                            samples.append(trial.meter.sample())
+                            raise InterruptedError
+                    return replace(source, destination)
+
+                with patch("ledger.os.replace", side_effect=interrupt):
+                    row = trial.run()
+                self.assertEqual(len(samples), 1)
+                self.assertIsNone(row["records"][-1]["receipt"])
+                obs = observe(row, self.fixture.pin, self.fixture.spec["limits"])
+                self.assertIsNone(obs["metrics"]["tokens"])
+                self.assertEqual(obs["metrics"]["bytes_read"], trial.meter.read)
+                self.assertEqual(obs["metrics"]["bytes_transferred"], trial.meter.traffic)
+                self.assertGreaterEqual(obs["metrics"]["cpu_seconds"], samples[0][1])
+
+    def test_external_orchestration_cannot_hide_extra_or_unknown_charges(self):
+        job = self.jobs[0]
+        original = self.trial(job).run()
+        slot = self.evidence["slots"][job["workspace"]]
+        for change in (dict(cost=None), dict(cost=1), dict(input_tokens=1), dict(reasoning_tokens=True)):
+            with self.subTest(change=change):
+                row = deepcopy(original)
+                row["tail"].update(change)
+                with self.assertRaises(ValueError):
+                    _validate_row(self.fixture, job, slot, row, 0)

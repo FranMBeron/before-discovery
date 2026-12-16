@@ -222,8 +222,8 @@ class Trial:
         finally:
             if self.channel:
                 self.channel.close()
-        tail, _ = self.meter.delta("orchestration")
-        elapsed = self.meter.billed_seconds
+        sample = self.meter.sample()
+        elapsed = sample[0]
         try:
             self.meter.check()
         except TimeoutError:
@@ -244,6 +244,7 @@ class Trial:
             except (ValueError, OSError, KeyError):
                 status, cause = "rejected", "invalid_boundary"
         recovered = DispatchLedger(*self.args, resume=True)
+        tail = self.meter.remainder(sample, recovered.records)
         # A projection write can fail *after* the independent ledger has
         # committed. Only the durable head can decide what was charged.
         if status in ("ok", "abstention") and digest(recovered.records) != digest(self.book.records):

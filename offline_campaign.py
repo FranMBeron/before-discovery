@@ -142,6 +142,9 @@ def _validate_row(fixture, job, slot, row, prior):
             or any(type(v) is not float or v < 0 for v in row["verification"].values())):
         raise ValueError("invalid or overlapping assignment")
     request = fixture.request(job, slot)
+    for key, expected in Meter.charge("orchestration").items():
+        if type(row["tail"].get(key)) is not int or row["tail"][key] != expected:
+            raise ValueError("unexpected non-resource closeout charge")
     for index, record in enumerate(row["records"]):
         kind, payload = record["kind"], record["payload"]
         if (action_id(row["session"], index, kind, payload) != record["action"]

@@ -1,6 +1,7 @@
 """Serial local agent channel with bounded messages and cumulative resource checks."""
 
 import json
+from math import fsum
 import os
 from pathlib import Path
 import selectors
@@ -97,6 +98,22 @@ class Meter:
                      memory_bytes=limits["memory_bytes"], bytes_read=input_size,
                      bytes_transferred=2 * MAX_PACKET),
                 (limits["wall_seconds"] - wall) * 0.999999)
+
+    def remainder(self, sample, records):
+        """Reconcile through reaping against only receipts that survived a crash.
+
+        The in-memory billing cursor can have advanced before a failed head
+        write. A failed projection, conversely, leaves a durable receipt.
+        """
+        _, cpu, read, sent = sample
+        usage = [r["receipt"]["usage"] for r in records if r["receipt"] is not None]
+        cpu -= fsum(u["cpu_seconds"] for u in usage)
+        read -= sum(u["bytes_read"] for u in usage)
+        sent -= sum(u["bytes_transferred"] for u in usage)
+        if cpu < -1e-9 or read < 0 or sent < 0:
+            raise ValueError("receipts exceed measured resource use")
+        return dict(self.charge("orchestration"), cpu_seconds=max(0., cpu),
+                    memory_bytes=self.peak, bytes_read=read, bytes_transferred=sent)
 
     def delta(self, kind, *, unknown=False):
         sample = self.sample()
