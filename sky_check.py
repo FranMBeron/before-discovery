@@ -11,12 +11,12 @@ from statistics import median
 from ledger import digest
 
 
-def reference(inputs):
+def reference(inputs, offsets=(6, 0)):
     """Independently add each aligned aperture after subtracting its own sky."""
     frames = inputs["frames"]
     if len(frames) != 5:
         raise ValueError("expected the fixed five-frame fixture")
-    fluxes = [[], []]
+    fluxes = [[] for _ in offsets]
     variances = []
     for i, frame in enumerate(frames):
         pixels, mask = frame["pixels"], frame["mask"]
@@ -24,9 +24,11 @@ def reference(inputs):
         level = median(values)
         sigma = 1.4826 * median(abs(x - level) for x in values)
         variances.append(9 * sigma**2)
-        for values, dx in zip(fluxes, (6, 0)):
+        for values, dx in zip(fluxes, offsets):
             # The generated centers move from (10,12) to (14,12).
             center = 10 + i + dx
+            if not 1 <= center <= 23:
+                raise ValueError("oracle aperture outside frame")
             for y in range(11, 14):
                 if any(mask[y][center-1:center+2]):
                     raise ValueError("unexpected masked oracle aperture")
