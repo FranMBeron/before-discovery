@@ -128,7 +128,9 @@ fn number(x: f64, out: &mut Formatter<'_>) -> fmt::Result {
     if n == 0.0 { return out.write_str("0.0"); }
     let mut exp = format!("{n:e}");
     let digits = exp.split('e').next().unwrap().chars().filter(char::is_ascii_digit).count();
-    exp = format!("{:.*e}", digits - 1, n);
+    let nearest = format!("{:.*e}", digits - 1, n);
+    // At powers of two, the interval on the lower side can be shorter.
+    if nearest.parse::<f64>() == Ok(n) { exp = nearest; }
     let (mantissa, exponent) = exp.split_once('e').unwrap();
     let e = exponent.parse::<i32>().map_err(|_| fmt::Error)?;
     if !(-4..16).contains(&e) {
@@ -255,6 +257,7 @@ impl Reader<'_> {
     fn value(&mut self, depth: usize) -> Result<V> {
         if depth > 64 { return Err("deep JSON".into()); }
         self.space();
+        if depth == 64 && self.0.starts_with(['[', '{']) { return Err("deep container".into()); }
         if self.eat("null") { return Ok(V::Null); }
         if self.eat("true") { return Ok(true.into()); }
         if self.eat("false") { return Ok(false.into()); }
@@ -295,7 +298,7 @@ mod tests {
 
     #[test]
     fn wire_matches_python() {
-        let s = r#"[1.0,0.0001,1e-05,1e+16,-0.0,{"a":"\ud83d\ude00","b":false}]"#;
+        let s = r#"[1.0,0.0001,1e-05,1e+16,5.960464477539063e-08,-0.0,{"a":"\ud83d\ude00","b":false}]"#;
         assert_eq!(parse(s).unwrap().to_string(), s);
         assert_eq!(digest(&obj([])), "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a");
     }
