@@ -9,6 +9,7 @@ import json
 import math
 import os
 from pathlib import Path
+from secrets import token_hex
 import selectors
 import signal
 import subprocess
@@ -70,7 +71,8 @@ def _check_workspace(root, files, checkpoint=False):
         if path.is_symlink() or (not path.is_dir() if name in directories
                                  else not path.is_file() or path.stat().st_nlink != 1):
             raise ValueError("invalid workspace entry")
-        if name in staged and (path.stat().st_size != len(staged[name])
+        if name in staged and (path.stat().st_mode & 0o7777 != 0o400
+                               or path.stat().st_size != len(staged[name])
                                or path.read_bytes() != staged[name]):
             raise ValueError("changed worker source")
 
@@ -138,6 +140,8 @@ def _launch(root, request, deadline):
 
 
 def _receipt(output, request_hash, request, root):
+    if type(output) is not bytes or not 0 < len(output) <= _MAX_OUTPUT:
+        raise ValueError("missing or oversized worker output")
     packet = json.loads(output)
     if (type(packet) is not dict or packet.keys() != {
             "request_sha256", "simulated_tokens", "report", "state_sha256"}
@@ -188,7 +192,10 @@ def _trial(job, request, image):
             _check_workspace(root, files)
             if time.monotonic() >= deadline:
                 status = "timeout"
-            elif limits["tokens"] < 2 or time.thread_time() - cpu >= limits["cpu_seconds"]:
+            # C must hold one extra token for the tool, then releases it
+            # unused. All arms share the same ceiling and simulated charge.
+            elif (limits["tokens"] < (3 if arm == "C" else 2)
+                  or time.thread_time() - cpu >= limits["cpu_seconds"]):
                 status = "budget_exhausted"
             else:
                 request_hash = digest(request)
@@ -253,9 +260,11 @@ def measured_cycle(seed=42):
     prep = {"wall_seconds": time.monotonic() - start, "cpu_seconds": time.thread_time() - cpu}
     rows = []
     scores = {}
+    cycle_nonce = token_hex(32)
     for job in plan["assignments"]:
         request = {
-            "session": digest([job["workspace"], uuid4().hex]), "route": _ROUTES[job["arm"]],
+            "session": digest([cycle_nonce, job["workspace"], uuid4().hex]),
+            "route": _ROUTES[job["arm"]],
             "protocol_sha256": protocol_hash, "limits": shared["limits"], "brief": brief,
             "inputs": inputs, "input_sha256": input_hash,
         }
