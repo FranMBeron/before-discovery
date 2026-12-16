@@ -11,6 +11,17 @@ from simulation import simulate
 
 
 class OfflineReplayTests(unittest.TestCase):
+    def test_reject_work_outside_assigned_capabilities(self):
+        for arm, original, forged in (("A", "provider", "tool"), ("B", "tool", "provider"),
+                                      ("C", "planning", "orchestration")):
+            changed = deepcopy(self.original)
+            trial = next(row for row in changed["summary"]["trials"] if row["arm"] == arm)
+            for event in trial["observation"]["events"]:
+                if event["kind"] == original:
+                    event["kind"] = forged
+            with self.subTest(arm=arm), self.assertRaises(ValueError):
+                verify_cycle(changed)
+
     @classmethod
     def setUpClass(cls):
         cls.original = simulate()

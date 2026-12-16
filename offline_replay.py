@@ -11,6 +11,21 @@ from evaluator import aggregate, freeze
 from ledger import digest
 
 
+def _verify_capabilities(job, row):
+    events = row["observation"]["events"]
+    kinds = [e["kind"] for e in events]
+    if ("tool" in kinds and not job["tools"]) or ("planning" in kinds and not job["harness"]):
+        raise ValueError("event outside assigned capabilities")
+    if row["success"]:
+        # Only the fixed synthetic wiring check has this dispatch schedule.
+        expected = ["setup", "provider", "tool" if job["tools"] else "orchestration"]
+        if job["harness"]:
+            expected = ["setup", "planning", "planning", "provider", "planning",
+                        "planning", "tool", "orchestration"]
+        if kinds != expected + ["orchestration", "finish"] or any(e["status"] != "ok" for e in events):
+            raise ValueError("successful trace does not match the synthetic participant")
+
+
 def verify_cycle(snapshot, seed=42) -> None:
     """Raise ValueError if the saved records disagree with the plan or summary."""
     plan = preview(seed)
@@ -50,6 +65,7 @@ def verify_cycle(snapshot, seed=42) -> None:
                 raise ValueError("unexpected synthetic scoring rules")
             if digest(row["observation"]["limits"]) != limits_hash:
                 raise ValueError("trial limits differ from the shared plan")
+            _verify_capabilities(job, row)
             scores[job["workspace"]] = row
 
         # aggregate checks event totals and outcomes before rebuilding paired results.
