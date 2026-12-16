@@ -76,6 +76,17 @@ class _State:
                 self.close(action, row["used"], _payload(row["receipt"]))
 
 
+def _advances(old, new):
+    if old is None:
+        return new.get("receipt") is None and new.get("used") is None
+    if old.get("receipt") is not None:
+        return False
+    if old.get("prepared") is True:
+        return digest(new) == digest({k: v for k, v in old.items() if k != "prepared"})
+    return (new.get("receipt") is not None and type(new.get("used")) is int
+            and digest(new) == digest(dict(old, receipt=new["receipt"], used=new["used"])))
+
+
 class TrialStore:
     """Only a True return from reserve authorizes dispatch.
 
@@ -96,7 +107,7 @@ class TrialStore:
         for sha in (protocol_sha256, input_sha256):
             if type(sha) is not str or not re.fullmatch(r"[0-9a-f]{64}", sha) or sha == "0" * 64:
                 raise ValueError("expected a nonzero lowercase SHA-256 digest")
-        self._snapshot = DurableSnapshot(path)
+        self._snapshot = DurableSnapshot(path, _advances)
         self._previous = None
         self._binding = dict(schema=1, trial_id=trial_id, protocol_sha256=protocol_sha256,
                              input_sha256=input_sha256, token_limit=token_limit)

@@ -10,7 +10,7 @@ from math import isfinite
 import re
 
 from ledger import DurableSnapshot, digest
-from observer import CAMPAIGN_LIMITS, Observer
+from observer import CAMPAIGN_LIMITS, Observer, exact, reported
 
 
 class LimitError(ValueError):
@@ -87,8 +87,13 @@ def _covered(limits, request, receipt):
 def _admit(observer, limits, elapsed, request):
     try:
         _metrics(limits, request)  # Validate the delta before adding to elapsed.
-        observer.record(request["kind"], elapsed + request["seconds"], usage=request["usage"])
+        duration = elapsed + exact(request["seconds"])
+        if duration > exact(limits["wall_seconds"]):
+            raise LimitError("excessive usage: wall_seconds")
+        observer.record(request["kind"], reported(duration), usage=request["usage"])
         summary = observer.summary()
+    except LimitError:
+        raise
     except (ValueError, OverflowError) as exc:
         raise LimitError("invalid projected usage") from exc
     if not summary["within_limits"]:
@@ -122,7 +127,7 @@ def replay(trial, protocol_sha256, limits, records, status=None):
             if not pending:
                 raise ValueError("settlement without a receipt")
             if row["claimed"]:
-                observer.record(row["kind"], elapsed, usage={}, status="interrupted")
+                observer.record(row["kind"], reported(elapsed), usage={}, status="interrupted")
             continue
         if (not row["claimed"] or type(receipt) is not dict
                 or not {"result", "usage", "seconds", "status"} <= receipt.keys()):
@@ -133,13 +138,26 @@ def replay(trial, protocol_sha256, limits, records, status=None):
             raise ValueError("incorrect receipt binding")
         if not _covered(limits, request, receipt) and not pending:
             raise ValueError("settled usage was not verified within the reservation")
-        elapsed += receipt["seconds"]
-        observer.record(row["kind"], elapsed, usage=receipt["usage"], status=receipt["status"])
+        elapsed += exact(receipt["seconds"])
+        observer.record(row["kind"], reported(elapsed), usage=receipt["usage"], status=receipt["status"])
     if status is not None:
         if pending and status == "ok":
             status = "interrupted"
-        observer.record("finish", elapsed, status=status)
+        observer.record("finish", reported(elapsed), status=status)
     return observer.summary()
+
+
+def _advances(old, new):
+    if old is None:
+        return (new.get("claimed") is False and new.get("settled") is False
+                and new.get("receipt") is None)
+    if old.get("settled") is not False:
+        return False
+    if old.get("claimed") is False:
+        return digest(new) == digest(dict(old, claimed=True))
+    if old.get("receipt") is None:
+        return new.get("receipt") is not None and digest(new) == digest(dict(old, receipt=new["receipt"]))
+    return digest(new) == digest(dict(old, settled=True))
 
 
 class DispatchLedger:
@@ -153,7 +171,7 @@ class DispatchLedger:
 
     def __init__(self, path, trial, protocol_sha256, limits, *, resume=False):
         self._binding = _binding(trial, protocol_sha256, limits)
-        self._file = DurableSnapshot(path)
+        self._file = DurableSnapshot(path, _advances)
         with self._file.locked(create=not resume) as fd:
             if resume:
                 snapshot = self._file.read(fd)
@@ -221,8 +239,8 @@ class DispatchLedger:
             elapsed = 0
             for previous in rows:
                 event = previous["receipt"]
-                elapsed += event["seconds"]
-                observer.record(event["kind"], elapsed, usage=event["usage"], status=event["status"])
+                elapsed += exact(event["seconds"])
+                observer.record(event["kind"], reported(elapsed), usage=event["usage"], status=event["status"])
             _admit(observer, limits, elapsed, request)
             rows.append(dict(request, claimed=False, receipt=None, settled=False))
             return True, True
@@ -251,8 +269,11 @@ class DispatchLedger:
                 if digest(row["receipt"]) != digest(receipt):
                     raise ValueError("conflicting observation")
                 return False, receipt
-            _metrics(self._binding["limits"], receipt)
             row["receipt"] = receipt
+            if not _covered(self._binding["limits"], row, receipt):
+                # Keep malformed totals out of durable state without losing
+                # the pending claim. Never equate missing cost with zero.
+                self._replay(rows)
             return True, receipt
 
         return self._update(action, capture)

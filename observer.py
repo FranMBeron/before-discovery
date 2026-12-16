@@ -7,6 +7,7 @@ unknown even if later events supply it. Shared preparation stays outside a
 trial. This recorder cannot enforce OS limits or authorize dispatch.
 """
 from copy import deepcopy
+from fractions import Fraction
 from math import isfinite
 
 
@@ -35,6 +36,23 @@ def _validate(name, value):
 
 def _total(values):
     return None if None in values else sum(values)
+
+
+def exact(value):
+    """Use the JSON decimal value so sub-ULP charges survive comparison."""
+    return Fraction(str(value)) if type(value) is float else value
+
+
+def reported(total):
+    """Keep exact comparisons private and return a JSON-compatible number."""
+    if type(total) is int:
+        return total
+    try:
+        return float(total)
+    except OverflowError:
+        if total.denominator == 1:
+            return total.numerator
+        raise ValueError("unrepresentable aggregate")
 
 
 class Observer:
@@ -92,11 +110,13 @@ class Observer:
         events = self._events
         measured = [e["usage"] for e in events if e["usage"] is not None]
         metrics = {}
+        totals = {}
         for name in _METRICS:
             values = [u.get(name) for u in measured]
             value = None
             if values and None not in values:
-                value = max(values) if name == "memory_bytes" else sum(values)
+                totals[name] = max(values) if name == "memory_bytes" else sum(map(exact, values))
+                value = reported(totals[name])
                 _validate(name, value)
             metrics[name] = value
         metrics["wall_seconds"] = events[-1]["elapsed"] if events else None
@@ -105,7 +125,7 @@ class Observer:
         metrics["data_bytes"] = _total([metrics["bytes_read"], metrics["bytes_transferred"]])
         missing = sorted(name for name in self._limits if metrics[name] is None)
         exceeded = sorted(name for name in self._limits if metrics[name] is not None
-                          and metrics[name] > self._limits[name])
+                          and totals.get(name, exact(metrics[name])) > exact(self._limits[name]))
         status = "incomplete"
         if events and events[-1]["kind"] == "finish":
             status = events[-1]["status"]

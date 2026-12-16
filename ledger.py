@@ -80,9 +80,23 @@ class DurableSnapshot:
     restore of *both* files needs an external controller to detect.
     """
 
-    def __init__(self, path):
+    def __init__(self, path, advances):
         self.path = Path(path).absolute()
         self.head = self.path.with_name(self.path.name + ".ledger")
+        self.advances = advances
+
+    def _successor(self, before, after):
+        """A claimed predecessor hash alone cannot authorize a repair."""
+        if digest({k: v for k, v in before.items() if k not in ("records", "sha256")}) != digest(
+                {k: v for k, v in after.items() if k not in ("records", "sha256")}):
+            return False
+        old, new = before.get("records"), after.get("records")
+        if type(old) is not list or type(new) is not list or not new or type(new[-1]) is not dict:
+            return False
+        if len(new) == len(old) + 1:
+            return digest(old) == digest(new[:-1]) and self.advances(None, new[-1])
+        return (len(old) == len(new) and type(old[-1]) is dict
+                and digest(old[:-1]) == digest(new[:-1]) and self.advances(old[-1], new[-1]))
 
     @contextmanager
     def locked(self, *, create=False):
@@ -108,12 +122,13 @@ class DurableSnapshot:
             current = head["current"]
             prior = head["previous"]
             if os.path.lexists(self.path):
-                projection = digest(_read_object(self.path))
-                if projection == digest(current):
+                projection = _read_object(self.path)
+                revision = digest(projection)
+                if revision == digest(current):
                     return current
-                if projection != prior:
+                if revision != prior or not self._successor(projection, current):
                     raise ValueError("checkpoint rollback or inconsistent projection")
-            elif prior is not None:
+            elif prior is not None or current.get("records") != []:
                 raise FileNotFoundError(self.path)
             # No action can proceed from the stale projection.
             atomic_write(self.path, current)
