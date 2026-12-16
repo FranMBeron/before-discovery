@@ -5,14 +5,30 @@ Base `83e7ee2` with `7fed475` criteria. Local work only. Final integration from 
 | Gate | Status | ART | Commit | Reproduce | Evidence | Risk and next action |
 |---|---|---|---|---|---|---|
 | 0 | PASS | 12:23:13 | 893673a 92b379d | test_offline_replay test_evaluator test_simulation | 22 pass incl. forged arm traces | Unsigned records, repeat in clean copies |
-| 1 | PASS | 12:31:54 | 631871f 8a49b11 0f870e1 47a1e06 | test_domain test_runtime test_recovery test_sky_task test_planning test_simulation test_fixture_tools test_memory test_adaptive test_dispatch_faults test_offline_replay | 67 pass including anonymous handler collisions and registry stubs | Named Python implementations. Freeze dependencies, closure data and instance wrappers externally |
-| 2 | PARTIAL | 12:32:50 | edf95a4 fca915c 2cb6e05 | test_codex_transport test_codex_runtime | 18 fake CLI checks incl. accepted, rejected, unknown and excess usage on C restart | Preserve completed usage on malformed turns. Live metadata deferred |
+| 1 | PASS | 12:41:34 | 631871f 8a49b11 47a1e06 fd9190e | test_binding_faults test_domain test_runtime test_recovery | Protected action arguments, typed domain and application methods, validated handler signatures | Trusted execution instrumentation, closure and dependency pins remain external |
+| 2 | PASS | 12:39:57 | edf95a4 fca915c 2cb6e05 6988566 e51a8b5 | test_transport_receipts test_codex_transport test_codex_runtime | 24 fake checks including cancellation during schema validation and closed stdout | Default disabled. Unknown usage needs reconciliation. No live verification |
 | 3 | PASS | 12:29:21 | 170f648 649a8b7 | test_dispatch_faults test_adaptive test_recovery test_runtime test_checkpoint test_harness | 38 pass including atomic replace failures and competing claims | Claimed work with no receipt must stay pending |
-| 4 | PARTIAL | 12:32:50 | 863b74e 065b8ea aab94e2 3ad4044 | test_sky_pipeline test_synthetic_sky test_synthetic_fits | 21 guarded passes, masked arrays, FITS, larger noisy scenes | Review signed seed collisions and mixed FITS pixel types |
-| 5 | PASS | 12:32:50 | 9c810c1 b68bf6f | test_controller_faults test_controller test_evaluator test_offline_replay | 26 pass incl. UUID collision, hard links, bad CPU and Popen failure | Trusted fixtures only. CPU overrun postchecked. Recheck in progress |
-| 6 | OPEN | 12:17:07 | 7fed475 | python3 -S -m unittest -v | 111 baseline, 2 skipped | Cross-review and two clean exports pending |
+| 4 | PASS | 12:35:43 | 863b74e 065b8ea aab94e2 3ad4044 8c738c1 | test_sky_pipeline test_synthetic_sky test_synthetic_fits | 23 guarded passes independently repeated from clean 8c738c1 | Toy noise, integer shifts. Check final integrated export |
+| 5 | PASS | 12:42:10 | 9c810c1 b68bf6f 3a21e46 5164066 fd9190e dae524d | test_measured_faults test_measured_replay test_controller_boundary test_controller_faults test_controller | 25 pass, including post-receipt cleanup failure, duplicate C state and rebuilt false metrics | Arithmetic checked. Extend to identical generated scene inputs. No OS isolation |
+| 6 | PARTIAL | 12:38:55 | d5fab4f | python3 -B -S verify_offline.py --science --seed 13 | 198 tests, 10 standard skips, zero guarded skips, 18 workers, demo replay | Verifier tested. Repeat twice after recovery and transport corrections |
 
 ## Block 2 journal
+
+- 12:42:10 · Replay found a valid post-receipt crash that could not replay and six inconsistent snapshots that passed. Preserved the receipt and charges on cleanup failure, bound shared preparation, rejected reused C states and checked timing constraints against status.
+
+- 12:41:34 · Transport reproduced eight failed assertions across mutable requests, validation replacement, keyword mismatch and forged C histories. Detached payload views, pinned active validation and verified exact scripted charges and tool arguments. Rerun of 57 checks had only the optional FITS skip. Extending the matched controller to generated images with Astro and Transport.
+
+- 12:39:57 · Replay found late cancellation and timeout races. Reproduced four failures, enforced a final pre-return deadline check and retained valid measurements after stdout EOF. Transport independently challenged C payloads, signatures and the exact worker script. Eight new assertions failed before fixes.
+
+- 12:38:55 · Astro added six replay regressions with checksums recomputed after mutations. Measured replay rechecks each assignment, request hash, telemetry and blinded score. Further audit challenged individual C charges and cancellation races. Final verification remains pending.
+
+- 12:36:35 · Replay demonstrated an unintended pass with preview seed 42 and requested seed 13. Confirmed rejection after fixing seed validation. Added a source manifest, verifier self-check and process-local DNS/socket audit guard. Development-only measured-cycle replay is under test.
+
+- 12:36:00 · Transport reproduced four further controller failures. Added per-cycle randomness, mode and byte checks, and C pre-admission accounting for the one-token refundable tool hold. Replayed 18 prior receipts against a new cycle and rejected all of them.
+
+- 12:35:43 · Replay independently verified the 23 image checks with all downloads disabled and reproduced three lost CLI receipts. Moved turn validation after process exit handling to retain completed usage and avoid a zombie cleanup race. All 22 fake CLI checks passed.
+
+- 12:34:09 · Astro reproduced signed seed aliasing and loss of mixed pixel types in FITS. Persisted a type mask and verified the whole scene hash. Guarded suite now covers 23 sky tests. Transport found additional process boundary cases.
 
 - 12:32:50 · Transport integrated two fake JSONL turns, real C claims, semantic rejection, missing usage and replay. Replay identified completed-turn telemetry loss and two image representation edge cases. Reopened these gates pending regression checks.
 
