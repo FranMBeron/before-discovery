@@ -1,3 +1,16 @@
+# Offline executor sprint · 2026-12-16 ART
+
+Wall clock start 17:24:53 ART. Verification and handoff only from 18:42:53.
+Absolute stop 18:54:53. Local harness-abc at 5cc5e28. Older dates below
+are historical. Three concurrent agent slots, two waves. No external access.
+
+| Gate | Status | ART and revision | Owner and command | Evidence and next step |
+|---|---|---|---|---|
+| Baseline | PASS | 17:27, 5cc5e28 | Integrator, `python3 -m unittest -v`, `.venv/bin/python -m unittest -v` | 385 discovered in 99.275 s, 31 optional skips. All 385 passed in 101.698 s in the venv |
+| 1, 7 | PARTIAL | 17:27, 5cc5e28 | Integrator, `git branch --show-current`, `git rev-parse HEAD` | Base confirmed. Build frozen controller and two clean exports |
+| 2, 3, 4 | PARTIAL | 17:27, 5cc5e28 | Provider, workspace and mission agents | Interfaces agreed. Implement and cross-check via controller |
+| 5, 6 | BLOCKED | 17:27, 5cc5e28 | Resources and recovery queued | Second wave needs free agent slots |
+
 # Offline engineering sprint · 2026-12-16 Buenos Aires (UTC−03:00)
 
 Start 16:13:43. Reserve 17:33:43–17:43:43 for final verification and handoff.
