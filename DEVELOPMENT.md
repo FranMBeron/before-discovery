@@ -1,3 +1,45 @@
+## Review and publication milestone · 17:50 ART · harness-abc 05d3ff6
+
+| Gate | Status | Agents and SHA | Commands and evidence | Next step |
+|---|---|---|---|---|
+| 1–4 | PASS | Integrator 05d3ff6, mission and recovery reviewers bfc5f18 | `.venv/bin/python -m unittest -v test_executor` passed 16 at aec9e3c. The additional `test_executor.ExecutorTests.test_replaceable_turns_and_rollback_through_controller` passed with 18 billed abstentions. Reviewers independently repeated all CLI phases for both seeds and the revised calibration and displacement cases | Confirm final clean exports |
+| 5–6 | PASS | Resources reviewer bfc5f18, integrator aec9e3c | 21 focused checks plus 18 crash and exhaustion scenarios reopened twice. Guarded `verify_offline._integrated` at 0531426, seed 101, 378 and 246 distinct grants. Two reopens and two replays each. Five controller exits and one worker exit in the adverse cycle | Publication now distinguishes interrupted output from deleted evidence. Rerun with that commitment |
+| 7 | PARTIAL | Integrator 0531426 and 05d3ff6 | `python3 -m benchmark`, `python3 -m bd demo`, `python3 -m bd replay`, `git diff --check 5cc5e28 HEAD` passed. 18 assignments, 6 orders, fresh 523-byte report. First exports predate the publication fix | Repeat both suites and both committed exports on the final Python revision |
+| Real use | BLOCKED | All five component agents and three independent cross-reviews finished | Simulated or absent host proof cannot authorize a workload | Separate server work is listed below |
+
+Start 17:24:53, verification only 18:42:53, hard stop 18:54:53 ART.
+
+### Remaining server work
+
+A separate, explicitly authorized project would still need all of the following.
+
+1. Freeze the actual raw corpus, common brief, tasks, hidden labels, controls,
+   scoring code, dependency and image digests, tool registry, repetitions,
+   assignment seed and rerun policy with independent custody. Review statistical
+   power separately. Generated deliveries and fixture thresholds have no role
+   as research inputs.
+2. Independently attest the resolved GPT-6.3 Astra snapshot, backend, CLI
+   binary, effective settings, context, cache policy, service tier, absence
+   of fallback and any internal retries. Bind billable usage to action IDs,
+   sessions and an externally enforced tariff. There is no credential or live
+   provider path in this executor.
+3. Provision disjoint Linux identities, namespaces, mounts, fresh homes,
+   caches and scratch space. Verify read-only inputs, image allowlists,
+   network denial, process containment and absence of checkout, histories,
+   operator state, other sessions and evaluator data. Audit the actual shared
+   coding toolchain and B/C permissions in that environment.
+4. Supply a trusted collector, independent clock and fresh attestations
+   tied to each assignment. Prove cgroup v2 memory, CPU rate, swap, process
+   and kill controls. Enforce cumulative CPU, wall, GPU allocation, bytes,
+   tokens and cost externally. Account for startup, orchestration, failed
+   calls, transfers and crash intervals across the whole process tree.
+   Test cancellation, orphan cleanup and quota breaches under those controls.
+5. Store the manifest pin, receipt anchors and final publication commitment
+   under separate rollback-resistant custody. Reconcile uncertain work with
+   the external broker before releasing holds. Independently reproduce the
+   evaluator, calibrate controls on withheld tasks, audit paired denominators
+   and missingness, and obtain authorization before any research activity.
+
 ## Integrated executor milestone · 17:42 ART · harness-abc 5d3a500
 
 | Gate | Status | Agents and SHA | Command and evidence | Next step |
