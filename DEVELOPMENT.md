@@ -1,3 +1,19 @@
+# Integrated offline investigations · 18:25:56 ART · 2026-12-16 · harness-abc e8fa3c0
+
+Window 18:14:11–19:44:11 ART, verification-only cutoff 19:32:11.
+All eight participants ran together. Repeated focused suites from the root
+with both `python3` and `.venv/bin/python` using `-B -m unittest -v test_transport test_autonomy test_project test_synthetic_fields test_preregistration test_deployment test_integration_audit`.
+75 checks in 21.683s with one optional skip, 75 in 22.267s with none in the venv.
+
+| Gate | Status | Agents and revision | Observations and corrections | Outstanding |
+|---|---|---|---|---|
+| 1 | PASS | autonomy 18674ba, statistics review | Two evidence-dependent policies, adaptive step counts and budgets. Rejected mixed hashes and overflow after independent reproduction | Deterministic software only |
+| 2–3 | PASS | workspace 2aba94d, transport 5c394a2, autonomy review | Private project, diagnostic masks and restores, confirmed receipt checks without CLI. Rejected impossible pending reads and malformed history | No hostile worker or real model |
+| 4 | PASS | deployment 3ceece3, workspace review | Inert Linux configuration and blocked preflight reject inconsistent assignments and impossible telemetry | No actual host attestation |
+| 5–6 | PASS | fits 6c61c1f, statistics 85c8cd6, audit and deployment review | Reproduced and fixed signed-zero drift, masked neighbor scoring and unverifiable assistance | Synthetic controls and planning simulations only |
+| 7–8 | PARTIAL | audit and integrator b4a2824 e8fa3c0 | Interrupted block, no duplicate charging. A source edit during one test triggered the expected freeze rejection. Reran both focused suites on stable files. Bound actual dependency sources after independent drift finding | Complete review, extended recovery checks and two guarded exports |
+| Server | BLOCKED | All | No live access | Independent image build and pins, actual resource and isolation enforcement, verified model and billing, custody, frozen inputs and separate authorization |
+
 # Offline autonomy sprint · 2026-12-16 · 18:14:11 ART · harness-abc 624007e
 
 This window supersedes all earlier deadlines. Verification and handoff only
