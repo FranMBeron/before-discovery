@@ -1,3 +1,31 @@
+# Native Rust verification · 2026-12-16 · harness-abc
+
+All times are ART (UTC−03). The new sprint began at **20:48:51** on
+`a3ece61`. Integration and handoff have the last twelve minutes from
+**22:06:51** until the hard stop at **22:18:51**. This supersedes prior
+windows. All eight native participants confirmed active by 20:49:46.
+Only generated software fixtures are in scope. The Python inventory at
+`0838926` and its four reference traces are read-only.
+
+| Gate | Owner / independent reviewer | ART and revision | Evidence | Status and risk |
+|---|---|---|---|---|
+| 1 · Native controller | Integrator / Differential | 20:50:48 a3ece61 | Rust and Cargo 1.100.1, debug build 2.436 s, CLI prepare 101 2.773 s | Pending full replay, bridge overflow fix |
+| 2 · C policy | Policy / Integrator | 20:49:33 a3ece61 | 10 policy tests, 0.05 s | Pending review of controls |
+| 3 · Evidence | Evidence / Policy | a3ece61 | Mixed-number precision issue reproduced | Pending exact comparisons |
+| Baseline | Integrator | 20:49:33–20:56:14 a3ece61 | Serial `python3 -m unittest -v` 528 discovered, 43 skipped in 187.913 s. `.venv/bin/python -m unittest -v` 528 passed in 211.574 s. `python3 -m benchmark` verified 18 workspaces and six orders. `python3 -m bd demo --report "$tmp/demo.json"` and `python3 -m bd replay --report "$tmp/demo.json"` matched, 523 bytes. | Baseline passed before checkout edits. Native suites pending |
+| 4 · Resources | Budget / Evidence | 20:49:33 a3ece61 | 9 tests, 0.01 s | Turn count at exact exhaustion under review |
+| 5 · Recovery | Journal / Budget | 20:49:42 a3ece61 | 11 tests, 4.53 s | Pending predecessor and partial-write checks |
+| 6 · Provider | Provider / Journal | 20:49:49 a3ece61 | 12 tests, 0.44 s | Pending additional process checks |
+| 7 · Observer | Observer / Provider | 20:49:49 a3ece61 | 11 tests, 0.16 s | Pending strict cost and capability checks |
+| 8 · Differential | Differential / Observer | a3ece61 | Two preliminary stop points exited 77 | Pending 72 native comparisons |
+| Baseline | Integrator | 20:49:33–20:56:14 a3ece61 | Serial `python3 -m unittest -v` 528 discovered, 43 skipped in 187.913 s. `.venv/bin/python -m unittest -v` 528 passed in 211.574 s. `python3 -m benchmark` verified 18 workspaces and six orders. `python3 -m bd demo --report "$tmp/demo.json"` and `python3 -m bd replay --report "$tmp/demo.json"` matched, 523 bytes. | Baseline passed before checkout edits. Native suites pending |
+
+Local builds use the installed `$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin`
+as `BIN`, direct compiler and rustdoc, offline Cargo with temporary home and
+target, automatic rustup install and update checks disabled. Targeted checks
+use `cargo test --locked --offline --lib MODULE::`. Each full suite runs serially
+with respect to the other suites.
+
 # Rust migration · 2026-12-16 · harness-abc
 
 | ART | Participants | Revision | Evidence and commands | Status and gaps |
