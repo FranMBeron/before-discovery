@@ -60,6 +60,7 @@ class _State:
         return True
 
     def close(self, action, used_tokens, receipt):
+        self.budget.validate_owner(action)
         if self.rows.get(action.key, {}).get("prepared"):
             raise ValueError("claim prepared work before accepting a receipt")
         if not self.budget.close(action, used_tokens):
@@ -76,11 +77,10 @@ class _State:
         return True
 
     def claim(self, action):
+        self.budget.validate_owner(action)
         row = self.rows.get(action.key)
         if not row or not row.get("prepared"):
             return False
-        # Check trial ownership using the existing reservation before dispatch.
-        self.budget.reserve(action, row["tokens"])
         del row["prepared"]
         return True
 

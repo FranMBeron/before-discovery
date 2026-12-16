@@ -100,6 +100,10 @@ class Runtime:
         return self._store.remaining
 
     @property
+    def planning_tokens(self):
+        return self._policy.planning_tokens
+
+    @property
     def context(self):
         return self._memory.context(self._policy.context_bytes)
 

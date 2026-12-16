@@ -35,11 +35,13 @@ class OffsetPlanner:
     significance. The planner only knows the input hash and the selected context.
     """
 
+    cost = 2
+
     def __init__(self, input_sha256):
         self._input = input_sha256
 
     def propose(self, context, max_tokens, *, completed=0):
-        if type(max_tokens) is not int or max_tokens < 2:
+        if type(max_tokens) is not int or max_tokens < self.cost:
             raise ValueError("two simulated tokens required")
         samples = {}
         refs = []
@@ -47,12 +49,12 @@ class OffsetPlanner:
             record = json.loads(line)
             if record["type"] == "observation":
                 if record["failed"]:
-                    return {"abstain": "Incomplete aperture coverage", "refs": [record["ref"]]}, 2
+                    return {"abstain": "Incomplete aperture coverage", "refs": [record["ref"]]}, self.cost
                 row = json.loads(record["summary"])
                 samples[row["dx"]] = row["flux"] / row["uncertainty"]
                 refs.append(record["ref"])
         if len(samples) != completed:
-            return {"abstain": "Incomplete measurement history", "refs": refs}, 2
+            return {"abstain": "Incomplete measurement history", "refs": refs}, self.cost
         for dx in (0, 2, -2):
             if dx not in samples:
                 break
@@ -60,18 +62,20 @@ class OffsetPlanner:
             best = max((-2, 2), key=samples.get)
             dx = 2 * best
             if samples[best] < 3 or dx in samples:
-                return {"abstain": "No remaining supported offset", "refs": refs}, 2
+                return {"abstain": "No remaining supported offset", "refs": refs}, self.cost
         return {
             "name": "stack.v1", "arguments": dict(input_sha256=self._input, dx=dx, dy=0),
             "prediction": {"unit": "adu", "min_snr": 15.0},
             "max_tokens": 1, "stop": "match", "refs": refs,
-        }, 2
+        }, self.cost
 
 
 def drive(runtime, planner):
     """Advance an offline offset task until terminal or awaiting reconciliation."""
     if type(planner) is not OffsetPlanner:
         raise ValueError("only the offline offset planner is supported")
+    if runtime.planning_tokens < planner.cost:
+        raise ValueError("offset planner exceeds the per-request limit")
     while runtime.status in ("ready", "prepared"):
         if runtime.status == "ready" and not runtime.prepare_next():
             return

@@ -53,9 +53,12 @@ class TrialBudget:
     def remaining(self) -> int:
         return self._limit - self._spent - self._reserved
 
-    def _lookup(self, action: ActionId) -> Optional[_Reservation]:
+    def validate_owner(self, action: ActionId) -> None:
         if type(action) is not ActionId or action.trial_id != self._trial_id:
             raise ValueError("expected an action ID belonging to this trial")
+
+    def _lookup(self, action: ActionId) -> Optional[_Reservation]:
+        self.validate_owner(action)
         return self._actions.get(action)
 
     def reserve(self, action: ActionId, tokens: int) -> bool:
