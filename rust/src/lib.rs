@@ -6,3 +6,9 @@ pub mod json;
 pub mod memory;
 pub mod policy;
 pub mod transport;
+mod controller;
+mod science;
+mod slot;
+mod workspace;
+
+pub use controller::{execute, prepare, Controls, Mode};

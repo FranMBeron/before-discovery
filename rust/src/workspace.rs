@@ -21,9 +21,16 @@ fn flush(dir: &Path) -> Result<()> {
     File::open(dir).and_then(|f| f.sync_all()).map_err(io)
 }
 
+fn owned(meta: &fs::Metadata, mode: u32) -> bool {
+    extern "C" { fn getuid() -> u32; }
+    // SAFETY: POSIX getuid has no arguments or failure state.
+    let uid = unsafe { getuid() };
+    meta.uid() == uid && meta.mode() & 0o7777 == mode
+}
+
 fn names(dir: &Path) -> Result<BTreeSet<String>> {
     let meta = fs::symlink_metadata(dir).map_err(io)?;
-    if !meta.is_dir() || meta.mode() & 0o777 != 0o700 {
+    if !meta.is_dir() || !owned(&meta, 0o700) {
         return Err("invalid private directory".into());
     }
     fs::read_dir(dir).map_err(io)?.map(|entry| {
@@ -39,7 +46,7 @@ fn write(path: &Path, data: &[u8]) -> Result<()> {
 
 fn check(path: &Path, data: &[u8], partial: bool) -> Result<()> {
     let m = fs::symlink_metadata(path).map_err(io)?;
-    if !m.is_file() || m.nlink() != 1 || m.mode() & 0o777 != 0o400 {
+    if !m.is_file() || m.nlink() != 1 || !owned(&m, 0o400) {
         return Err("invalid private file".into());
     }
     let mut found = Vec::new();
@@ -76,13 +83,20 @@ impl<'a> Project<'a> {
         Self { root: parent.join(session), session, raw }
     }
 
+    pub fn exists(&self) -> Result<bool> {
+        self.root.try_exists().map_err(io)
+    }
+
     fn allocation(&self, root: &Path) -> Result<String> {
         let mut parts = vec![self.session.into(), identity(root)?, identity(&root.join("raw.fits"))?];
+        let parent = self.root.parent().ok_or("missing private parent")?.canonicalize().map_err(io)?;
+        parts.push(parent.to_str().ok_or("invalid private path")?.into());
         for area in AREAS { parts.push(identity(&root.join(area))?); }
         Ok(digest(&arr(parts)))
     }
 
     pub fn prepare(&self) -> Result<()> {
+        if self.exists()? { return Err("preexisting private allocation".into()); }
         let dir = self.root.with_file_name(format!(".{}.staging", self.session));
         create(&dir)?;
         for area in AREAS { create(&dir.join(area))?; }
