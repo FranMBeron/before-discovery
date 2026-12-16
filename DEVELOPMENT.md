@@ -1,3 +1,16 @@
+# Committed export milestone · 18:59:21 ART · 2026-12-16 · harness-abc 656ac40
+
+Window 18:14:11–19:44:11 ART. Verification-only cutoff 19:32:11.
+All seven peers finished their rotations. The integrator checked both exports
+against the same source inventory and is repeating the direct suites after fixes.
+
+| Gate | Status | Agents and revisions | Commands and evidence | Remaining |
+|---|---|---|---|---|
+| 1–5 | PASS | autonomy, workspace, transport, deployment, fits · 656ac40 | `python3 -B -S verify_offline.py --science --seed 101` and `--seed 202` each ran both policies' shared test coverage. Normal campaigns used survey and partition respectively. Six orders per cycle, 36 verified normal deliveries, durations of 6–8 decisions | Fixture strategies and Linux simulation only |
+| 6–7 | PASS | statistics, audit, transport · 7dc5565 8626115 | Rechecked delivery versus closing time and cancellation before retry. Thirty mutated returned objects across both executors could not redirect A or change settled costs. Two adverse cycles retained 14 outstanding claims, two abstentions and four missing deliveries or replays | Unknown costs stay reserved |
+| 8 | PARTIAL | integrator · 656ac40 | Both committed exports passed 528 tests per interpreter, 43 standard skips. Shared 151-file inventory. Four new cycles, 72 assigned slots, 852 claims, 10 controller exits, eight independent verifications and eight sealed resumptions | Finish final direct tests and handoff |
+| Server | BLOCKED | All | No launch capability | Require independently verified images, isolation, supervision, external custody, frozen tasks and model settings before separate authorization |
+
 # Thirty-minute checkpoint · 18:44:11 ART · 2026-12-16 · harness-abc 8626115
 
 Started 18:14:11. Verification only from 19:32:11. Hard stop 19:44:11 ART.
