@@ -1,6 +1,7 @@
 """Frozen invented coding tasks only. No external input or live provider path."""
 from hashlib import sha256
 from dataclasses import dataclass
+import json
 from pathlib import Path
 import secrets
 import sys
@@ -12,6 +13,7 @@ from agent_audit import assess
 from evaluator import aggregate
 from campaign import build_campaign, synthetic_evidence, validate_campaign, verify_receipts
 from controller import _ROUTES
+from harness.domain import fingerprint
 from ledger import digest, DurableSnapshot
 from offline_process import Meter, encode
 from sky_task import SkyDomain
@@ -142,6 +144,13 @@ def _validate_row(fixture, job, slot, row, prior):
             or any(type(v) is not float or v < 0 for v in row["verification"].values())):
         raise ValueError("invalid or overlapping assignment")
     request = fixture.request(job, slot)
+    if job["harness"] and row["status"] in ("ok", "abstention"):
+        policy = dict(steps=4, context_bytes=4096, planning_tokens=2)
+        binding = digest(["runtime-v4", fixture.pin, fixture.spec["registry_sha256"],
+                          fingerprint(fixture.domain, fixture.tools), policy])
+        if (type(row["checkpoint"]) is not str or len(row["checkpoint"]) > 131072
+                or json.loads(row["checkpoint"])["protocol_sha256"] != binding):
+            raise ValueError("private checkpoint differs from frozen protocol")
     for key, expected in Meter.charge("orchestration").items():
         if type(row["tail"].get(key)) is not int or row["tail"][key] != expected:
             raise ValueError("unexpected non-resource closeout charge")

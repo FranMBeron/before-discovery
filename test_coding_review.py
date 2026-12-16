@@ -4,6 +4,7 @@ Rebind edited synthetic actions to valid observer hashes. A bad transcript
 must fail the controller's own checks before an external snapshot is pinned.
 """
 from copy import deepcopy
+from hashlib import sha256
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -126,6 +127,46 @@ class CodingReviewTests(unittest.TestCase):
                 row = deepcopy(self.rows["B0"])
                 row["records"][-1]["receipt"]["result"].update(edit)
                 self.must_not_pass("B0", row)
+
+    def test_coordinated_edits_to_checkpoint_and_transcript_are_not_evidence(self):
+        for field in ("hypothesis", "allowance", "claim", "binding", "reservation"):
+            with self.subTest(field=field):
+                row = deepcopy(self.rows["C0"])
+                saved = json.loads(row["checkpoint"])
+                saved.pop("sha256")
+                plan = saved["records"][2]
+                external = row["records"][8]["payload"]
+                self.assertEqual(plan["key"], external["claim"])
+                if field == "hypothesis":
+                    lines = external["prompt"]["context"].splitlines()
+                    hypothesis = json.loads(lines[1])
+                    hypothesis["supported"] = not hypothesis["supported"]
+                    lines[1] = json.dumps(hypothesis, separators=(",", ":"))
+                    context = "\n".join(lines)
+                    plan["proposal"]["context"] = external["prompt"]["context"] = context
+                    # Recompute even the private claim chain. Evidence has to
+                    # agree with measured values, not merely with itself.
+                    history = digest([saved["trial_id"], saved["protocol_sha256"],
+                                      saved["input_sha256"], saved["token_limit"]])
+                    claims = [r["payload"] for r in row["records"] if "claim" in r["payload"]]
+                    for i, (entry, payload) in enumerate(zip(saved["records"], claims)):
+                        kind = "plan" if i % 2 == 0 else "tool"
+                        stamp = digest([history, kind, i//2, entry["proposal"], entry["tokens"]])
+                        payload["claim"] = entry["key"] = f"{kind}-{i//2}-{stamp}"
+                        history = digest([history, entry])
+                elif field == "allowance":
+                    plan["proposal"]["remaining"] += 1
+                elif field == "claim":
+                    plan["key"] = external["claim"] = "plan-1-" + digest("invented")
+                elif field == "binding":
+                    saved["protocol_sha256"] = digest("unrelated")
+                else:
+                    plan["tokens"] += 1
+                saved["sha256"] = digest(saved)
+                row["checkpoint"] = json.dumps(saved, indent=2) + "\n"
+                final = row["records"][-1]["receipt"]["result"]
+                final["state_sha256"] = sha256(row["checkpoint"].encode()).hexdigest()
+                self.must_not_pass("C0", row)
 
     def test_setup_and_submission_must_succeed_before_credit(self):
         for index in (0, -1):

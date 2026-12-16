@@ -39,18 +39,24 @@ def _close(actual, expected):
         raise ValueError("measurement disagrees with independent aperture")
 
 
-def _context(prompt, previous):
-    observations = [json.loads(line) for line in prompt["context"].splitlines()]
-    records = [r for r in observations if r["type"] == "observation"]
-    if len(records) != len(previous):
-        raise ValueError("missing context")
+def _context(prompt, previous, origin):
+    """Reconstruct the complete, bounded evidence visible to this proposal."""
+    observations, hypotheses, refs = [], [], []
     for i, (dx, sample) in enumerate(previous):
-        record = records[-1-i]
-        if (record["artifact_sha256"] != digest(sample) or record["failed"] is not False
-                or record["key"] != f"tool-{i}"):
-            raise ValueError("invalid evidence reference")
-        _expect(json.loads(record["summary"]), dict(sample, dx=dx, dy=0))
-    return [r["ref"] for r in records]
+        observation = dict(key=f"tool-{i}", summary=json.dumps(dict(sample, dx=dx, dy=0), sort_keys=True),
+                           artifact_sha256=digest(sample), failed=False)
+        ref = digest(dict(trial_id=origin, observation=observation))
+        observations.insert(0, dict(type="observation", ref=ref, **observation))
+        hypotheses.insert(0, dict(type="hypothesis", key=f"plan-{i}",
+                                  prediction=json.dumps(dict(min_snr=15., unit="adu")),
+                                  refs=refs.copy(), supported=sample["flux"]/sample["uncertainty"] >= 15,
+                                  resolution_refs=[ref]))
+        refs.insert(0, ref)
+    # All three prior measurements and hypotheses fit in the frozen context.
+    expected = "\n".join(json.dumps(r, separators=(",", ":")) for r in observations + hypotheses)
+    if len(expected.encode()) > 4096 or expected != prompt["context"]:
+        raise ValueError("invalid private evidence history")
+    return refs
 
 
 def _operations(records):
@@ -73,7 +79,7 @@ def _operations(records):
         yield record
 
 
-def verify_transcript(request, records, final):
+def verify_transcript(request, records, final, origin):
     """No runtime, planner, workbench, registered operation or dispatch callback."""
     actions = iter(_operations(records))
     tools, memory = request["route"] != "raw", request["route"] == "runtime"
@@ -103,7 +109,7 @@ def verify_transcript(request, records, final):
         expected = prompt("plan", tools=tools, steps=step)
         refs = []
         if memory:
-            refs = _context(plan["prompt"], previous)
+            refs = _context(plan["prompt"], previous, origin)
             expected["context"] = plan["prompt"]["context"]
             if not plan["claim"].startswith(f"plan-{step}-"):
                 raise ValueError("foreign C plan")
@@ -178,19 +184,29 @@ def _check_readback(request, checkpoint, records, final):
     claims = [r for r in records if "claim" in r["payload"] and r["receipt"]["status"] == "ok"]
     if len(claims) != len(body["records"]):
         raise ValueError("incomplete private records")
-    for claim, saved in zip(claims, body["records"]):
-        payload = claim["payload"]
-        result = claim["receipt"]["result"]
-        if saved["key"] != payload["claim"]:
-            raise ValueError("cross-trial claim")
-        if claim["kind"] in ("provider", "retry"):
-            _expect(payload["prompt"]["context"], saved["proposal"]["context"])
-            _expect(saved["receipt"], dict(proposal=result))
-            _expect(saved["used"], 2)
+    if (body.keys() != {"schema", "trial_id", "protocol_sha256", "input_sha256", "token_limit", "records"}
+            or type(body["schema"]) is not int or body["schema"] != 1):
+        raise ValueError("unexpected checkpoint schema")
+    remaining = body["token_limit"]
+    origin = history = digest([body["trial_id"], body["protocol_sha256"], body["input_sha256"], remaining])
+    for i, (claim, saved) in enumerate(zip(claims, body["records"])):
+        payload, result = claim["payload"], claim["receipt"]["result"]
+        if i % 2 == 0:
+            kind, tokens, used = "plan", 2, 2
+            proposal = dict(input_sha256=request["input_sha256"], remaining=remaining,
+                            context=payload["prompt"]["context"])
+            receipt = dict(proposal=result)
         else:
-            _expect(saved["proposal"]["arguments"], payload["arguments"])
-            _expect(saved["receipt"], dict(result=result))
-            _expect(saved["used"], 0)
+            kind, tokens, used = "tool", 1, 0
+            proposal = claims[i-1]["receipt"]["result"]
+            receipt = dict(result=result)
+        signature = digest([history, kind, i//2, proposal, tokens])
+        key = f"{kind}-{i//2}-{signature}"
+        _expect(payload["claim"], key)
+        _expect(saved, dict(key=key, tokens=tokens, proposal=proposal, receipt=receipt, used=used))
+        remaining -= used
+        history = digest([history, saved])
+    return origin
 
 
 def _closeout(request, row, final):
@@ -215,7 +231,7 @@ def _closeout(request, row, final):
         reads += usage["bytes_read"]
     if reads != raw_bytes * (1 + row["generation"]):
         raise ValueError("unexpected raw input volume")
-    _check_readback(request, row["checkpoint"], records, final)
+    return _check_readback(request, row["checkpoint"], records, final)
 
 
 def validate_output(request, row):
@@ -223,8 +239,8 @@ def validate_output(request, row):
     records = row["records"]
     final = records[-1]["receipt"]["result"]
     try:
-        _closeout(request, row, final)
-        return verify_transcript(request, records, final)
+        origin = _closeout(request, row, final)
+        return verify_transcript(request, records, final, origin)
     except (KeyError, TypeError, IndexError, StopIteration, AttributeError,
             ArithmeticError, RecursionError) as exc:
         raise ValueError("incomplete submitted evidence") from exc
