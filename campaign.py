@@ -77,11 +77,13 @@ def _active_implementation(registry, domain):
     """Check the selected registry before allowing any worker instrumentation."""
     if not isinstance(registry, ToolRegistry):
         raise ValueError("expected a concrete typed tool registry")
-    for name in ("validate", "execute"):
-        bound = getattr(registry, name)
-        if (not inspect.ismethod(bound) or bound.__self__ is not registry
-                or bound.__func__ is not getattr(type(registry), name)):
-            raise ValueError("unexpected registry method override")
+    for owner, names in ((registry, ("validate", "execute")),
+                         (domain, ("validate_prediction", "assess"))):
+        for name in names:
+            bound = getattr(owner, name, None)
+            if (not inspect.ismethod(bound) or bound.__self__ is not owner
+                    or bound.__func__ is not getattr(type(owner), name)):
+                raise ValueError("unexpected domain or registry method override")
     operations = registry._operations
     if (not operations or any(name != op.name for name, op in operations.items())
             or ToolRegistry(registry.input_sha256, operations.values()).registry_sha256
@@ -155,6 +157,9 @@ def _probe(spec, parent, create):
     slots = {}
     try:
         with _directory(Path(parent)) as base:
+            owner = os.fstat(base)
+            if owner.st_uid != os.getuid() or owner.st_mode & 0o022:
+                raise ValueError("untrusted allocation parent")
             expected = {job["workspace"] for job in spec["assignments"]}
             if set(os.listdir(base)) != (set() if create else expected):
                 raise ValueError("unexpected allocation contents")

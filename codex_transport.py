@@ -14,7 +14,7 @@ from pathlib import Path
 from threading import Lock
 
 from harness.jsonutil import check_json
-from ledger import digest
+from ledger import digest, file_digest
 from planner_transport import PlannerError, PlannerTransport, Reply, parse_object
 from preflight import _fields, _hash, _identifier, validate_settings
 
@@ -79,23 +79,37 @@ class CodexTransport(PlannerTransport):
     error = CodexError
 
     def __init__(self, executable, schema, *, settings=None, trial=None,
-                 action=None, campaign_sha256=None, **kwargs):
+                 action=None, campaign_sha256=None, cli_sha256=None, **kwargs):
         super().__init__(executable, schema, **kwargs)
+        self._frozen_matches = self.matches
         self._scope = None
         self._claim = Lock()
-        if not self.enabled and all(v is None for v in (settings, trial, action, campaign_sha256)):
+        if not self.enabled and all(v is None for v in (settings, trial, action, campaign_sha256, cli_sha256)):
             return
         validate_settings(settings)
         _identifier(trial)
         _identifier(action)
         _hash(campaign_sha256)
+        if cli_sha256 is None and self.enabled:
+            cli_sha256 = self._executable_pin()
+        _hash(cli_sha256)
         self._scope = json.dumps(dict(trial=trial, action=action, campaign_sha256=campaign_sha256,
-                                      settings=settings, schema_sha256=digest(schema)))
+                                      cli_sha256=cli_sha256, settings=settings, schema_sha256=digest(schema)))
+
+    def _executable_pin(self):
+        try:
+            if self.executable.is_symlink() or not self.executable.is_file():
+                raise CodexError("expected a regular CLI executable")
+            return file_digest(self.executable)
+        except OSError:
+            raise CodexError("unavailable CLI executable") from None
 
     def _binding(self, context, max_tokens):
         if self._scope is None:
             raise ValueError("snapshot and claim required")
         scope = json.loads(self._scope)
+        if max_tokens > scope["settings"]["context_window"]:
+            raise ValueError("allowance exceeds context window")
         if digest(parse_object(self.schema)) != scope["schema_sha256"]:
             raise ValueError("schema drift")
         scope.update(context_sha256=digest(context), allowance=max_tokens)
@@ -124,7 +138,7 @@ class CodexTransport(PlannerTransport):
         check_json(receipt)
         check_json(proposal)
         if (type(receipt) is not dict or digest(receipt) != expected_sha256
-                or not self.matches(proposal) or type(context) is not str
+                or not self._frozen_matches(proposal) or type(context) is not str
                 or type(max_tokens) is not int or max_tokens <= 0):
             raise ValueError("receipt commitment or proposal mismatch")
         binding = self._binding(context, max_tokens)
@@ -157,6 +171,8 @@ class CodexTransport(PlannerTransport):
         # ambient tokens, provider redirects, or additional CLI configuration.
         env = {k: os.environ[k] for k in ("HOME", "CODEX_HOME", "PATH") if k in os.environ}
         env["BD_REQUEST_SHA256"] = requested["request_sha256"]
+        if self._executable_pin() != json.loads(self._scope)["cli_sha256"]:
+            raise CodexError("CLI executable changed")
         return args, env
 
     def _parse(self, output, max_tokens) -> Reply:
@@ -206,7 +222,9 @@ class CodexTransport(PlannerTransport):
                     raise ValueError("invalid agent message")
                 seen.add(item["id"])
             proposal = parse_object(rows[-2]["item"]["text"])
-            if self.matches(proposal):
+            # Diagnostics may wrap matches. They receive a copy and cannot
+            # broaden the original contract or rewrite the parsed answer.
+            if self.matches(deepcopy(proposal)) and self._frozen_matches(proposal):
                 return Reply(proposal, observed, usage)
         except (TypeError, KeyError, ValueError, RecursionError):
             pass
