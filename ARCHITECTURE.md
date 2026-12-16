@@ -77,7 +77,8 @@ once per claimed plan. Submit the proposal and measured tokens under the
 original action ID. On failure, reconcile only a verified, in-budget receipt.
 Keep unknown or excessive usage pending and block redispatch. The lower-level
 `request` method returns a detailed receipt instead of the pair. Calling
-both methods would dispatch twice.
+both methods is invalid. A Codex instance consumes its single claim on the
+first attempt. Cross-instance deduplication belongs to the controller ledger.
 
 The [Claude Code CLI](https://code.claude.com/docs/en/cli-reference) adapter
 passes only HOME and PATH, leaving login to the CLI. It requests safe mode,
@@ -111,7 +112,61 @@ settings, model identity, tool isolation and usage before future live use.
 - **Domain** · `archives.py` and `geometry.py` are optional astronomy primitives.
   Keep target-specific logic outside both the controller and C policy.
 
-## Engineering checkpoint
+## Offline implementation and verification boundaries
+
+The software checks have three entry points. `benchmark.preview` illustrates
+the balanced design. `controller.measured_cycle` and `measured_sky_cycle`
+exercise the original fixed checks and keep unmeasured provider limits null.
+`offline_campaign.exercise` drives the common coding double and returns a
+snapshot with separate controller commitments. All inputs are generated.
+There is no provider switch or path argument to the integrated exercise.
+
+1. **Freeze.** `campaign.py` checks the selected bytes, active registry,
+   implementation closures, dated model settings, seven resource limits and
+   all six block orders. The generated example uses an invented date and
+   the SHA-256 of the harness source inventory as its version identifier.
+   Production provenance, image verification and a real resolved model would
+   require an independent authority. A snapshot and a pin stored together
+   cannot attest each other.
+2. **Allocate.** The controller records the full schedule and directory
+   evidence before the first grant. Each interpreter receives an unlinked
+   read-only descriptor and a small private source tree. The parent checks
+   each staged file and the directory identities. All share the same OS user.
+   These tests exercise trusted code only. They provide no hostile-code sandbox,
+   kernel isolation, network policy enforcement or Linux cgroup evidence.
+3. **Act.** The same deterministic provider in `agent_double.py` works through
+   `AgentSession` in all arms. A bounded arithmetic language supports in-memory
+   edits, reads, tests and rectangular array reductions. No proposed text runs
+   as Python or shell commands. A supplies its own reduction. B and C use the
+   identical registered stack implementation. C additionally binds predictions,
+   references and a selected context to its checkpoint. Every proposal, coding
+   operation and domain call needs a controller grant before execution.
+4. **Account.** `dispatch_ledger.py` holds the whole serial action allowance
+   before granting it once. The controller records wall time, its thread CPU,
+   worker CPU and high-water RSS, input and pipe bytes, zero GPU use for the
+   trusted CPU-only script, and invented token and monetary units. Cached and
+   reasoning counts are subsets. No conversion to a vendor price is implied.
+   Logical data volume excludes local source staging and checkpoint writes.
+   CPU sampling occurs between calls and at child exit. A coarse child CPU
+   limit complements the controller deadline. Peak memory is observed at
+   boundaries. Neither sampling nor directory checks guarantee hard host caps.
+5. **Recover.** Each controller ledger and each private checkpoint has a
+   separately committed head and an atomic projection. A valid predecessor can
+   be repaired after interruption. A claim with no known receipt stays pending.
+   Reconstruct a restarted worker from the original controller receipts, never
+   from a participant's request for a duplicate grant. Replacing both controller
+   files is outside the local trust model. The controller requires independent
+   custody and an external anchor for any later deployment.
+6. **Score.** The controller checks source, checkpoint and transcript bindings
+   before blinded scoring. `agent_audit.py` independently remeasures the
+   generated apertures. `evaluator.py` sorts submissions by receipt time,
+   handles binary and integer tasks, and unblinds only at aggregation.
+   `mission_check.py` is a separate synthetic FITS challenge. Its hidden
+   trajectories, artificial fluxes and labels stay outside worker images.
+
+See [DEVELOPMENT.md](DEVELOPMENT.md) for commands and remaining limitations.
+
+## Historical engineering checkpoint
 
 The plan preview covers all six orders of A/B/C. The C-only module
 `harness/budget.py` reserves and reconciles tokens for a single writer in memory.
