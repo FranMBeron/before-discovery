@@ -79,6 +79,9 @@ from benchmark import preview, validate_preview
 from ledger import digest
 from controller import measured_cycle, measured_sky_cycle, verify_measured, verify_measured_sky
 from offline_replay import verify_cycle
+from offline_campaign import exercise, verify
+from collections import Counter
+from itertools import permutations
 from simulation import simulate
 import json
 seed = int(sys.argv[1])
@@ -115,6 +118,53 @@ print(json.dumps(dict(seed=seed, injected=injected, workers=len(sky['rows']), ve
                       wall=sum(r['wall_seconds'] for r in sky['rows']),
                       worker_cpu=sum(r['worker_cpu_seconds'] for r in sky['rows']),
                       controller_cpu=sum(r['controller_cpu_seconds'] for r in sky['rows']))))
+
+side = 4 if seed % 2 else -4
+for adverse in (False, True):
+    snapshot, pins = exercise(seed, side, adverse=adverse)
+    saved = json.loads(json.dumps(snapshot, allow_nan=False))
+    for _ in range(2):
+        verify(saved, pins, seed, side, adverse=adverse)
+    jobs, rows = saved["campaign"]["assignments"], saved["rows"]
+    trials = saved["summary"]["trials"]
+    orders = {tuple(job["arm"] for job in jobs if job["block"] == i) for i in range(6)}
+    errors = Counter(t["failure_reason"] for t in trials)
+    expected = {None: 18} if not adverse else {
+        None: 9, "interrupted": 4, "rejected": 1, "missing_result": 1,
+        "crash": 1, "timeout": 1, "missing_replay": 1}
+    if (len(rows) != 18 or len(trials) != 18 or len({r["session"] for r in rows}) != 18
+            or orders != set(permutations("ABC")) or errors != expected or saved["live_ready"]):
+        raise SystemExit("Unexpected coding cycle")
+    recovered = pending = charged = retries = 0
+    actions = set()
+    for job, row, score in zip(jobs, rows, trials):
+        history = row["records"]
+        for action in history:
+            if action["action"] in actions:
+                raise SystemExit("Duplicated grant")
+            actions.add(action["action"])
+            if not action["settled"]:
+                pending += 1
+        if row["status"] != "ok":
+            continue
+        providers = [r for r in history if r["kind"] in ("provider", "retry")]
+        cost = sum(r["receipt"]["usage"]["cost"] for r in history)
+        retry = sum(r["kind"] == "retry" for r in providers)
+        if len(providers) != 6 + retry or cost != 12 + 2*retry:
+            raise SystemExit("Invalid provider or retry charge")
+        charged += cost
+        retries += retry
+        if job["arm"] == "C":
+            path = [r["payload"]["arguments"]["dx"] for r in history if r["kind"] == "tool"]
+            if path != [0, 2, -2, side]:
+                raise SystemExit("Unexpected C evidence history")
+            recovered += row["generation"]
+    if (recovered, retries, pending) != ((3, 2, 7) if adverse else (0, 0, 0)):
+        raise SystemExit("Recovery counts do not match injected faults")
+    print(json.dumps(dict(seed=seed, coding_slots=len(rows), side=side, adverse=adverse,
+                          orders=len(orders), recovered=recovered, unresolved=pending, retries=retries,
+                          replay_passes=2, completed_script_charges=charged, action_ids=len(actions))),
+          flush=True)
 """
 
 
