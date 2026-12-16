@@ -103,7 +103,7 @@ class ControllerBoundaryTests(unittest.TestCase):
                     self.assertIsNone(row["report"])
                 else:
                     self.assertEqual(row["status"], "ok")
-                    self.assertEqual(observation["attempts"], 1)
+                    self.assertEqual(observation["attempts"], 2)
                     self.assertEqual(row["simulated_tokens"], 2)
                     self.assertEqual(row["report"]["value"], 7)
         self.assertEqual(launch.call_count, 2)

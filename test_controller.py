@@ -36,7 +36,7 @@ class ControllerTests(unittest.TestCase):
                 self.assertIsNone(row["report"])
                 self.assertEqual(obs["attempts"], 1)
         _, obs = controller._trial(job, request, image)
-        self.assertEqual(obs["attempts"], 1)
+        self.assertEqual(obs["attempts"], 2)
 
     def test_c_rejects_empty_swapped_and_rehashed_checkpoints(self):
         plan = preview()
@@ -134,7 +134,7 @@ class ControllerTests(unittest.TestCase):
             self.assertGreater(row["worker_cpu_seconds"], 0)
             self.assertGreater(row["controller_cpu_seconds"], 0)
             observation = trial["observation"]
-            self.assertEqual(observation["attempts"], 1)
+            self.assertEqual(observation["attempts"], 2)
             self.assertEqual(observation["limits"], plan["shared"]["limits"])
             metrics = observation["metrics"]
             self.assertGreater(metrics["wall_seconds"], 0)

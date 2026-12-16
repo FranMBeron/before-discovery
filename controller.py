@@ -87,13 +87,24 @@ def _check_workspace(root, files, checkpoint=False):
             raise ValueError("changed worker source")
 
 
-def _collect(child, deadline):
+def _kill_group(child):
+    # start_new_session gives this worker a private process group.
+    try:
+        os.killpg(child.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
+def _collect(child, deadline, cancel=None):
     """Bound stdout while reading. Reap exactly this PID for independent CPU usage."""
     output = bytearray()
     status = "timeout"
     with selectors.DefaultSelector() as selector:
         selector.register(child.stdout, selectors.EVENT_READ)
         while time.monotonic() < deadline:
+            if cancel is not None and cancel():
+                status = "interrupted"
+                break
             if not selector.get_map():
                 # EOF can precede termination. Keep the same deadline through exit.
                 pid, result, usage = os.wait4(child.pid, os.WNOHANG)
@@ -102,7 +113,8 @@ def _collect(child, deadline):
                     return ("crash" if child.returncode else "ok"), bytes(output), usage
                 time.sleep(0.001)
                 continue
-            if selector.select(max(0, deadline - time.monotonic())):
+            left = max(0, deadline - time.monotonic())
+            if selector.select(min(left, 0.05) if cancel is not None else left):
                 chunk = os.read(child.stdout.fileno(), _MAX_OUTPUT + 1 - len(output))
                 if not chunk:
                     selector.unregister(child.stdout)
@@ -110,7 +122,7 @@ def _collect(child, deadline):
                 if len(output) > _MAX_OUTPUT:
                     status = "rejected"
                     break
-    os.kill(child.pid, signal.SIGKILL)
+    _kill_group(child)
     _, result, usage = os.wait4(child.pid, 0)
     child.returncode = os.waitstatus_to_exitcode(result)
     return status, b"", usage
@@ -120,7 +132,11 @@ class _NotStarted(OSError):
     """No child was created, so there is no worker CPU or provider attempt."""
 
 
-def _launch(root, request, deadline):
+class _Cancelled(_NotStarted):
+    """The caller cancelled before process creation."""
+
+
+def _launch(root, request, deadline, *, cancel=None):
     env = {"HOME": str(root / "home"), "TMPDIR": str(root / "scratch"),
            "XDG_CACHE_HOME": str(root / "cache")}
     command = [str(Path(sys.executable).resolve()), "-I", "-S", "-B", "code/fixture_worker.py"]
@@ -135,18 +151,41 @@ def _launch(root, request, deadline):
     with source:
         try:
             path.unlink()
+            if cancel is not None and cancel():
+                raise _Cancelled
             process = subprocess.Popen(command, cwd=root, env=env, stdin=source,
                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                       close_fds=True)
+                                       close_fds=True, start_new_session=True)
+        except _Cancelled:
+            raise
         except OSError as exc:
             raise _NotStarted from exc
         with process as child:
             try:
-                status, output, usage = _collect(child, deadline)
-            except BaseException:
-                child.kill()
-                raise
+                status, output, usage = _collect(child, deadline, cancel)
+            finally:
+                _kill_group(child)
             return status, output, usage.ru_utime + usage.ru_stime
+
+
+def _check_calls(calls, request, duration):
+    sky = request.get("task") == "sky-pair.v1"
+    parameters = [{"dx": 6}, {"dx": 0}] if sky else [{"index": 0}]
+    if type(calls) is not list or len(calls) != 2 * len(parameters):
+        raise ValueError("incomplete worker trace")
+    binding = digest(request)
+    previous = 0
+    for i, row in enumerate(calls):
+        kind = "provider" if i % 2 == 0 else ("coding" if request["route"] == "raw" else "tool")
+        args = parameters[i // 2]
+        if type(row) is not dict or not _seconds(row.get("elapsed")) or not previous <= row["elapsed"] <= duration:
+            raise ValueError("invalid worker timing")
+        action = digest([binding, i, kind, args])
+        expected = dict(action=action, kind=kind, parameters=args, tokens=2 if i % 2 == 0 else 0,
+                        elapsed=row["elapsed"])
+        if digest(row) != digest(expected):
+            raise ValueError("inconsistent worker action receipt")
+        previous = row["elapsed"]
 
 
 def _receipt(output, request_hash, request, root):
@@ -154,7 +193,7 @@ def _receipt(output, request_hash, request, root):
         raise ValueError("missing or oversized worker output")
     packet = json.loads(output)
     sky = request.get("task") == "sky-pair.v1"
-    fields = {"request_sha256", "simulated_tokens", "report", "state_sha256"}
+    fields = {"request_sha256", "simulated_tokens", "report", "state_sha256", "calls"}
     if sky:
         fields.add("measurements")
     if (type(packet) is not dict or packet.keys() != fields
@@ -195,7 +234,7 @@ def _receipt(output, request_hash, request, root):
     return packet
 
 
-def _trial(job, request, image):
+def _trial(job, request, image, *, cancel=None):
     start = time.monotonic()
     cpu = time.thread_time()
     limits = request["limits"]
@@ -216,11 +255,14 @@ def _trial(job, request, image):
     dispatched = False
     packet = {}
     submitted = None
+    setup = None
     try:
         with TemporaryDirectory() as temp:
             root = Path(temp).resolve()
             _stage(root, files)
             _check_workspace(root, files)
+            if cancel is not None and cancel():
+                raise _Cancelled
             if time.monotonic() >= deadline:
                 status = "timeout"
             # C must hold one extra token for the tool, then releases it
@@ -232,7 +274,9 @@ def _trial(job, request, image):
                 request_hash = digest(request)
                 worker_cpu = None
                 dispatched = True
-                status, output, worker_cpu = _launch(root, request, deadline)
+                setup = time.monotonic() - start
+                options = {} if cancel is None else {"cancel": cancel}
+                status, output, worker_cpu = _launch(root, request, deadline, **options)
                 # Seal the participant interval before controller-side validation,
                 # checkpoint reconstruction, workspace inspection and teardown.
                 submitted = time.monotonic(), time.thread_time()
@@ -242,9 +286,13 @@ def _trial(job, request, image):
                     raise ValueError("invalid worker CPU measurement")
                 if status == "ok":
                     _check_workspace(root, files, checkpoint=arm == "C")
-                    packet = _receipt(output, request_hash, request, root)
+                    candidate = _receipt(output, request_hash, request, root)
+                    _check_calls(candidate["calls"], request, submitted[0] - start - setup)
+                    packet = candidate
     except (ValueError, RecursionError):
         status = "rejected"
+    except _Cancelled:
+        dispatched, worker_cpu, status = False, 0.0, "interrupted"
     except _NotStarted:
         dispatched, worker_cpu, status = False, 0.0, "crash"
     except OSError:
@@ -264,6 +312,7 @@ def _trial(job, request, image):
         "session": request["session"], "input_sha256": request["input_sha256"],
         "dispatched": dispatched, "request_sha256": digest(request),
         "start": start, "deadline": deadline, "verification": verification,
+        "calls": packet.get("calls", []), "setup_seconds": setup if dispatched else elapsed,
         "terminal_cause": "submitted" if status == "ok" else status,
         "receipt_sha256": digest([job["workspace"], packet]) if packet else None,
         "status": status, "wall_seconds": elapsed, "worker_cpu_seconds": worker_cpu,
@@ -276,12 +325,18 @@ def _trial(job, request, image):
 
 
 def _observe(observer, row):
-    # One attempted process per dispatch, even on lost output. Scripted
-    # token charges are never measurements of provider usage.
+    # Each returned attempt gets its own event. A lost packet only proves a
+    # process started. It cannot establish provider usage or a tool success.
     worker = row["worker_cpu_seconds"]
     total = None if worker is None else worker + row["controller_cpu_seconds"]
-    observer.record("provider" if row["dispatched"] else "setup", row["wall_seconds"],
-                    usage={"cpu_seconds": total}, status=row["status"])
+    observer.record("setup", row["setup_seconds"], usage={"cpu_seconds": 0})
+    for call in row["calls"]:
+        observer.record(call["kind"], row["setup_seconds"] + call["elapsed"], usage={"cpu_seconds": 0})
+    if row["dispatched"] and not row["calls"]:
+        observer.record("process", row["wall_seconds"], usage={"cpu_seconds": None if worker is None else 0},
+                        status=row["status"])
+    observer.record("orchestration", row["wall_seconds"], usage={"cpu_seconds": total},
+                    status=row["status"] if not row["dispatched"] or row["calls"] else "ok")
     observer.record("finish", row["wall_seconds"], status=row["status"])
     return observer.summary()
 
@@ -375,7 +430,7 @@ def _verify_row(row, job, common):
     fields = {
             "workspace", "block", "arm", "session", "input_sha256", "request_sha256", "dispatched",
             "status", "wall_seconds", "worker_cpu_seconds", "controller_cpu_seconds",
-            "start", "deadline", "verification", "terminal_cause",
+            "start", "deadline", "verification", "terminal_cause", "calls", "setup_seconds",
             "simulated_tokens", "report", "state_sha256", "receipt_sha256"}
     if sky:
         fields.add("measurements")
@@ -402,10 +457,12 @@ def _verify_row(row, job, common):
             or not _seconds(row["wall_seconds"]) or row["wall_seconds"] == 0
             or (worker is not None and not _seconds(worker))
             or (not dispatched and worker != 0)
-            or status not in ("ok", "timeout", "crash", "budget_exhausted", "rejected")):
+            or not _seconds(row["setup_seconds"]) or row["setup_seconds"] > row["wall_seconds"]
+            or (not dispatched and row["setup_seconds"] != row["wall_seconds"])
+            or status not in ("ok", "timeout", "crash", "budget_exhausted", "rejected", "interrupted")):
         raise ValueError("invalid measured event")
     if row["report"] is None:
-        if (status == "ok" or row["state_sha256"] is not None or row["simulated_tokens"] is not None
+        if (row["calls"] != [] or status == "ok" or row["state_sha256"] is not None or row["simulated_tokens"] is not None
                 or row.get("measurements") is not None or row["receipt_sha256"] is not None):
             raise ValueError("unexpected empty receipt")
     elif (not dispatched or worker is None or not _evidence_valid(row["report"])
@@ -416,7 +473,8 @@ def _verify_row(row, job, common):
         from sky_check import validate_measurements
         validate_measurements(common["inputs"], row)
     if row["report"] is not None:
-        packet = {k: row[k] for k in ("request_sha256", "simulated_tokens", "report", "state_sha256")}
+        _check_calls(row["calls"], request, row["wall_seconds"] - row["setup_seconds"])
+        packet = {k: row[k] for k in ("request_sha256", "simulated_tokens", "report", "state_sha256", "calls")}
         if sky:
             packet["measurements"] = row["measurements"]
         if row["receipt_sha256"] != digest([job["workspace"], packet]):

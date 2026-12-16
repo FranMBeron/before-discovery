@@ -40,7 +40,7 @@ class MeasuredFaultTests(unittest.TestCase):
         self.assertEqual(trial["failure_reason"], "crash")
         self.assertIs(trial["success"], False)
         self.assertIs(trial["replay_success"], True)
-        self.assertEqual(trial["observation"]["attempts"], 1)
+        self.assertEqual(trial["observation"]["attempts"], 2)
         self.assertEqual(trial["observation"]["metrics"]["cpu_seconds"],
                          row["worker_cpu_seconds"] + row["controller_cpu_seconds"])
         self.assertIsNone(controller.verify_measured(json.loads(json.dumps(cycle))))
@@ -51,7 +51,7 @@ class MeasuredFaultTests(unittest.TestCase):
         self.assertNotEqual(first["session"], second["session"])
         self.assertNotEqual(first["state_sha256"], second["state_sha256"])
         second["state_sha256"] = first["state_sha256"]
-        packet = {k: second[k] for k in ("request_sha256", "simulated_tokens", "report", "state_sha256")}
+        packet = {k: second[k] for k in ("request_sha256", "simulated_tokens", "report", "state_sha256", "calls")}
         second["receipt_sha256"] = digest([second["workspace"], packet])
         cycle["rows_sha256"] = digest(cycle["rows"])
         with self.assertRaisesRegex(ValueError, "checkpoint reused"):
@@ -59,7 +59,7 @@ class MeasuredFaultTests(unittest.TestCase):
 
     def test_recomputed_summary_cannot_hide_impossible_status(self):
         plan, _, common, _, rules, replay = controller._fixture(42)
-        no_receipt = dict(report=None, simulated_tokens=None, state_sha256=None, receipt_sha256=None)
+        no_receipt = dict(calls=[], report=None, simulated_tokens=None, state_sha256=None, receipt_sha256=None)
         no_dispatch = dict(no_receipt, dispatched=False, worker_cpu_seconds=0.0)
         for change in (
             dict(no_receipt, status="budget_exhausted"),
@@ -69,7 +69,21 @@ class MeasuredFaultTests(unittest.TestCase):
         ):
             with self.subTest(change=change):
                 cycle = deepcopy(self.clean)
-                cycle["rows"][0].update(change)
+                target = cycle["rows"][0]
+                target.update(change)
+                if not target["dispatched"]:
+                    target["setup_seconds"] = target["wall_seconds"]
+                if target["status"] != "ok":
+                    target["terminal_cause"] = target["status"]
+                if target["wall_seconds"] == 0:
+                    # Forge the new timestamps too, so the neutral observer
+                    # accepts their order and the replay boundary is tested.
+                    target["setup_seconds"] = 0
+                    for call in target["calls"]:
+                        call["elapsed"] = 0
+                    packet = {k: target[k] for k in ("request_sha256", "simulated_tokens",
+                                                     "report", "state_sha256", "calls")}
+                    target["receipt_sha256"] = digest([target["workspace"], packet])
                 cycle["rows_sha256"] = digest(cycle["rows"])
                 scores = {}
                 for row in cycle["rows"]:

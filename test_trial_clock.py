@@ -52,3 +52,45 @@ class TrialClockTests(unittest.TestCase):
         self.assertEqual(row["status"], "timeout")
         self.assertEqual(obs["metrics"]["wall_seconds"], 121)
         self.assertEqual(obs["attempts"], 0)
+
+    def test_individual_worker_receipts_and_charges(self):
+        for job in self.setup_jobs():
+            route = controller._ROUTES[job["arm"]]
+            row, obs = controller._trial(job, dict(self.request, route=route), self.image)
+            self.assertEqual(row["status"], "ok")
+            expected = ["provider", "tool" if job["tools"] else "coding"] * 2
+            self.assertEqual([x["kind"] for x in row["calls"]], expected)
+            self.assertEqual([x["tokens"] for x in row["calls"]], [2, 0, 2, 0])
+            self.assertEqual(len({x["action"] for x in row["calls"]}), 4)
+            self.assertEqual([e["kind"] for e in obs["events"]],
+                             ["setup", *expected, "orchestration", "finish"])
+            self.assertEqual(obs["attempts"], 4)
+
+    def setup_jobs(self):
+        return controller.preview()["assignments"][:3]
+
+    def test_cancel_before_spawn_and_during_collection(self):
+        import subprocess
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        import time
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch("controller.subprocess.Popen", side_effect=AssertionError):
+                with self.assertRaises(controller._Cancelled):
+                    controller._launch(root, self.request, time.monotonic() + 2, cancel=lambda: True)
+            real = subprocess.Popen
+            children = []
+
+            def started(*args, **kwargs):
+                child = real(*args, **kwargs)
+                children.append(child)
+                return child
+
+            with patch("controller.subprocess.Popen", side_effect=started):
+                result = controller._launch(root, self.request, time.monotonic() + 2,
+                                            cancel=lambda: bool(children))
+            self.assertEqual(result[:2], ("interrupted", b""))
+            self.assertIsNotNone(children[0].returncode)
+            self.assertTrue(children[0].stdout.closed)

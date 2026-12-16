@@ -118,7 +118,7 @@ def _flag(measurement):
     return int(ratio >= 15.0)
 
 
-def run(request):
+def run(request, record=None):
     """One trusted fixture, two scripted calls. Only C receives durable state."""
     _fields(request, "task", "session", "protocol_sha256", "route", "brief",
             "input_sha256", "inputs", "limits")
@@ -157,9 +157,13 @@ def run(request):
         if (type(used) is not int or used != 2 or type(reply) is not dict
                 or digest(reply) != digest({"dx": dx})):
             raise ValueError("unexpected scripted reply")
+        if record:
+            record("provider", reply, used)
         charged += used
         if tools is None:
             measured.append(_raw(scene, reply["dx"]))
+            if record:
+                record("coding", reply, 0)
             continue
 
         action = dict(name="stack.v1", arguments=dict(input_sha256=input_hash, dx=reply["dx"], dy=0))
@@ -177,6 +181,8 @@ def run(request):
                 raise ValueError("missing stack reservation")
             action = work.payload
         result = tools.execute(action["name"], action["arguments"])
+        if record:
+            record("tool", reply, 0)
         if runtime is not None:
             runtime.reconcile(work.action, 0, {"result": result})
         measured.append(result)

@@ -172,7 +172,7 @@ class MeasuredSkyTests(unittest.TestCase):
                     self.assertIs(trial["success"], False)
                     self.assertEqual(trial["failure_reason"], "unverified_limit")
                     observation = trial["observation"]
-                    self.assertEqual(observation["attempts"], 1)
+                    self.assertEqual(observation["attempts"], 4)
                     self.assertEqual(observation["limits"], self.plan["shared"]["limits"])
                     metrics = observation["metrics"]
                     self.assertEqual(metrics["wall_seconds"], row["wall_seconds"])

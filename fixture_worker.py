@@ -2,9 +2,10 @@
 import json
 from pathlib import Path
 import sys
+import time
 
 
-def _run(request):
+def _run(request, record=None):
     from ledger import digest, file_digest
     from mock_provider import ScriptedProvider
 
@@ -39,6 +40,8 @@ def _run(request):
     if (type(used) is not int or used != 2 or type(reply) is not dict
             or digest(reply) != digest({"index": 0})):
         raise ValueError("invalid scripted receipt")
+    if record:
+        record("provider", reply, used)
     index = reply["index"]
     if tools is None:
         result = {"value": sum(inputs["samples"][index:index + 2]),
@@ -59,6 +62,8 @@ def _run(request):
                 raise ValueError("unreconciled fixture")
             result = runtime.result
 
+    if record:
+        record("coding" if tools is None else "tool", reply, 0)
     return {
         "request_sha256": digest(request), "simulated_tokens": used,
         "state_sha256": file_digest("scratch/state.json") if runtime is not None else None,
@@ -67,6 +72,7 @@ def _run(request):
 
 
 def _main():
+    started = time.monotonic()
     code = Path(__file__).resolve().parent
     if not (sys.flags.isolated and sys.flags.no_site and sys.flags.dont_write_bytecode
             and code == Path.cwd() / "code"):
@@ -77,13 +83,23 @@ def _main():
     if len(data) > 131072:
         raise ValueError("oversized fixture request")
     request = json.loads(data)
+    from ledger import digest
+    calls = []
+    binding = digest(request)
+
+    def record(kind, parameters, tokens):
+        action = digest([binding, len(calls), kind, parameters])
+        calls.append(dict(action=action, kind=kind, parameters=parameters, tokens=tokens,
+                          elapsed=time.monotonic() - started))
+
     if request.get("task") == "sky-pair.v1":
         from sky_worker import run
-        packet = run(request)
+        packet = run(request, record)
     elif "task" not in request:
-        packet = _run(request)
+        packet = _run(request, record)
     else:
         raise ValueError("unknown offline task")
+    packet["calls"] = calls
     sys.stdout.buffer.write(json.dumps(packet, sort_keys=True, allow_nan=False).encode())
 
 
