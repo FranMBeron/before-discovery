@@ -334,13 +334,14 @@ fn audit_claims(records: &[V], accounting: &V, measured: &V, pending: bool) -> R
         }
     }
     let total = usage[0].checked_add(usage[1]).ok_or("token overflow")?;
+    let known = |key: &str| if pending { V::Null } else { measured[key].clone() };
     if accounting["claims"] != V::from(claims) || accounting["attempts"] != V::from(attempts)
         || accounting["receipts"] != V::from(receipts) || accounting["outstanding"] != outstanding
         || pending == outstanding.is_null() || usage[2] > usage[0] || usage[3] > usage[1]
         || COUNTERS.iter().zip(usage).any(|(name, n)| accounting["observed_usage"][*name].as_u64() != Some(n))
         || measured["tokens"].as_u64() != Some(total) || measured["cost"].as_u64() != Some(cost)
-        || accounting["total_tokens"] != if pending { V::Null } else { measured["tokens"].clone() }
-        || accounting["total_cost"] != if pending { V::Null } else { measured["cost"].clone() }
+        || accounting["total_tokens"] != known("tokens")
+        || accounting["total_cost"] != known("cost")
     {
         return Err("journal and observed charges disagree".into());
     }
@@ -899,7 +900,7 @@ mod tests {
             ("submitted", &submission, None, "missing_replay"),
         ] {
             let result = assess(status, answer, observations, true, never).unwrap();
-            assert_eq!(result, (reason.into(), V::Null));
+            assert_eq!(result, (V::from(reason), V::Null));
         }
         let (reason, _) = assess("submitted", &submission, Some(&[]), false, |_, _| Ok(verdict())).unwrap();
         assert_eq!(reason, V::from("failed_calibration"));
@@ -941,6 +942,39 @@ mod tests {
         assert_eq!(audit_claims(&records, &account, &observed, true).unwrap(), 1);
         account["observed_usage"]["cached_tokens"] = 3.into();
         assert!(audit_claims(&records, &account, &observed, true).is_err());
+    }
+
+    #[test]
+    fn lost_claim_projects_partial_evidence_without_scoring() {
+        let schedule = jobs(101, false);
+        let job = &schedule[0];
+        let request = obj([
+            ("action", "lost".into()), ("kind", "setup".into()), ("hold", caps()),
+        ]);
+        let records = [obj([("stage", "claimed".into()), ("request", request.clone())])];
+        let mut measured = caps();
+        measured["cost"] = 0.into();
+        measured["tokens"] = 0.into();
+        let outcome = obj([("status", "pending".into()), ("observed", measured)]);
+        let usage = obj(["input_tokens", "output_tokens", "cached_tokens", "reasoning_tokens"]
+            .map(|name| (name, 0.into())));
+        let accounting = obj([
+            ("claims", 1.into()), ("attempts", 0.into()), ("receipts", 0.into()),
+            ("observed_usage", usage), ("outstanding", request),
+            ("total_cost", V::Null), ("total_tokens", V::Null),
+        ]);
+        let observation = Observation {
+            job, outcome: &outcome, history: &[], samples: &[], memory: &V::Null,
+            accounting: &accounting, records: &records, delivered: &V::Null,
+        };
+        let trial = row(observation, |_, _| panic!("pending claim cannot be scored")).unwrap();
+        assert_eq!(trial["projection"]["hypotheses"], V::Int(0));
+        assert_eq!(trial["accounting"]["total_cost"], V::Null);
+        assert_eq!(trial["time_to_valid"], V::Null);
+        assert_eq!(trial["censored_at"], V::Int(120));
+        assert_eq!(trial["reason"], V::from("pending"));
+        assert_eq!(trial["actions"], V::Int(1));
+        assert_eq!(trial["success"], V::Bool(false));
     }
 
     #[test]
@@ -1030,5 +1064,27 @@ mod tests {
         }
         plan["contrasts"]["C-B"] = "secondary".into();
         assert!(report(&plan, &rows).is_err());
+    }
+
+    #[test]
+    fn repeated_inputs_widen_intervals_and_decimal_costs_preserve_subtotals() {
+        let (plan, mut rows) = fixture();
+        for row in &mut rows {
+            row["observed"]["cost"] = V::Float(0.1);
+            if row["arm"].as_str() == Some("B") {
+                row["success"] = V::Bool(false);
+            }
+        }
+        let original = report(&plan, &rows).unwrap();
+        assert_eq!(original["statistics"]["arms"]["B"]["observed_cost"], V::Float(0.6));
+        assert_eq!(original["statistics"]["arms"]["B"]["cost_per_success"], V::Null);
+        let input = rows[0]["input_sha256"].clone();
+        for row in &mut rows {
+            row["input_sha256"] = input.clone();
+        }
+        let clustered = report(&freeze(&rows, &caps()).unwrap(), &rows).unwrap();
+        assert_eq!(clustered["statistics"]["distinct_inputs"], V::Int(1));
+        let lower = |r: &V| r["statistics"]["contrasts"]["C-B"]["interval"][0].as_f64().unwrap();
+        assert!(lower(&clustered) < lower(&original));
     }
 }
