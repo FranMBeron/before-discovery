@@ -94,3 +94,39 @@ class TrialClockTests(unittest.TestCase):
             self.assertEqual(result[:2], ("interrupted", b""))
             self.assertIsNotNone(children[0].returncode)
             self.assertTrue(children[0].stdout.closed)
+
+    def test_identical_participant_intervals_with_and_without_delayed_checkpoint(self):
+        # Launch both real workers and independently verify both checkpoints.
+        # Fix only the incoming meter readings to compare exact charged totals.
+        launch = controller._launch
+        check = sky_check.verify_checkpoint
+        actual = controller.time
+        observations = []
+        for delay in (0, 121):
+            wall, cpu = [10.], [2.]
+
+            def measured(root, request, deadline):
+                with patch.object(controller, "time", actual):
+                    status, output, _ = launch(root, request, actual.monotonic() + 120)
+                wall[0] += 5
+                cpu[0] += .25
+                return status, output, .75
+
+            def verify(*args):
+                wall[0] += delay
+                cpu[0] += delay
+                return check(*args)
+
+            with patch.object(controller, "time") as clock, \
+                    patch.object(controller, "_launch", side_effect=measured), \
+                    patch.object(sky_check, "verify_checkpoint", side_effect=verify) as verified:
+                clock.monotonic.side_effect = lambda: wall[0]
+                clock.thread_time.side_effect = lambda: cpu[0]
+                row, observation = controller._trial(self.job, self.request, self.image)
+            verified.assert_called_once()
+            self.assertEqual(row["status"], "ok")
+            self.assertEqual(row["verification"], {"wall_seconds": delay, "cpu_seconds": delay})
+            self.assertEqual(observation["metrics"]["wall_seconds"], 5)
+            self.assertEqual(observation["metrics"]["cpu_seconds"], 1)
+            observations.append((observation["metrics"], row["simulated_tokens"], row["deadline"]))
+        self.assertEqual(*observations)
