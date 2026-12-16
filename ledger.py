@@ -1,8 +1,11 @@
 """Versioned local evidence, with content-addressed input validation."""
+from contextlib import contextmanager
+import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
+import stat
 import tempfile
 
 
@@ -49,6 +52,83 @@ def atomic_write(path, value):
     finally:
         if name and os.path.exists(name):
             os.unlink(name)
+
+
+def _distinct_keys(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate checkpoint key")
+    return result
+
+
+def _read_object(path):
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise ValueError("expected an unaliased checkpoint file")
+    data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_distinct_keys)
+    if type(data) is not dict:
+        raise ValueError("expected a checkpoint object")
+    return data
+
+
+class DurableSnapshot:
+    """Serialize cooperating POSIX writers and keep an independent durable head.
+
+    The .ledger file commits first. A crash can only leave the projection
+    one generation behind. Repair that exact predecessor, reject any other
+    rollback or rewrite. Custody of the ledger is required: a coordinated
+    restore of *both* files needs an external controller to detect.
+    """
+
+    def __init__(self, path):
+        self.path = Path(path).absolute()
+        self.head = self.path.with_name(self.path.name + ".ledger")
+
+    @contextmanager
+    def locked(self, *, create=False):
+        if create:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+        # Both regular files change inode during atomic replacement.
+        fd = os.open(self.path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            if create and (os.path.lexists(self.path) or os.path.lexists(self.head)):
+                raise FileExistsError(self.path)
+            yield fd
+        finally:
+            os.close(fd)
+
+    def read(self, fd):
+        try:
+            head = _read_object(self.head)
+            signature = head.pop("sha256", None)
+            if (head.keys() != {"current", "previous"} or digest(head) != signature
+                    or type(head["current"]) is not dict):
+                raise ValueError("invalid checkpoint ledger")
+            current = head["current"]
+            prior = head["previous"]
+            if os.path.lexists(self.path):
+                projection = digest(_read_object(self.path))
+                if projection == digest(current):
+                    return current
+                if projection != prior:
+                    raise ValueError("checkpoint rollback or inconsistent projection")
+            elif prior is not None:
+                raise FileNotFoundError(self.path)
+            # No action can proceed from the stale projection.
+            atomic_write(self.path, current)
+            os.fsync(fd)
+            return current
+        except RecursionError as exc:
+            raise ValueError("excessive checkpoint nesting") from exc
+
+    def write(self, fd, value, previous, *, commit=atomic_write):
+        """Caller owns the lock and checked previous against read() under it."""
+        head = dict(current=value, previous=previous)
+        commit(self.head, dict(head, sha256=digest(head)))
+        os.fsync(fd)
+        atomic_write(self.path, value)
+        os.fsync(fd)
 
 
 def write_manifest(path, manifest):

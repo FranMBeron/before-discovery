@@ -73,7 +73,7 @@ def _check_workspace(root, files, checkpoint=False):
     directories.update(path.parent for path in staged)
     allowed = directories | staged.keys()
     if checkpoint:
-        allowed.add(Path("scratch/state.json"))
+        allowed.update((Path("scratch/state.json"), Path("scratch/state.json.ledger")))
     if root.is_symlink() or {p.relative_to(root) for p in root.rglob("*")} != allowed:
         raise ValueError("unexpected workspace contents")
     for name in allowed:

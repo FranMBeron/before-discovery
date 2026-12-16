@@ -1,14 +1,8 @@
 """Durable, serial action accounting for one C trial on a local POSIX filesystem."""
-from contextlib import contextmanager
 from copy import deepcopy
-import fcntl
-import json
-import os
-from pathlib import Path
 import re
-import stat
 
-from ledger import atomic_write, digest
+from ledger import DurableSnapshot, atomic_write, digest
 from .budget import ActionId, TrialBudget
 from .jsonutil import MAX_JSON_DEPTH, check_json
 
@@ -21,24 +15,6 @@ def _payload(value):
         return deepcopy(value)
     except RecursionError as exc:
         raise ValueError("invalid JSON payload") from exc
-
-
-def _unique_keys(pairs):
-    result = dict(pairs)
-    if len(result) != len(pairs):
-        raise ValueError("duplicate checkpoint key")
-    return result
-
-
-@contextmanager
-def _locked(directory):
-    # The checkpoint inode changes on replacement. Lock its stable parent instead.
-    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        yield fd
-    finally:
-        os.close(fd)
 
 
 class _State:
@@ -105,7 +81,7 @@ class TrialStore:
 
     Proposal and receipt are complete JSON objects validated by the caller's
     registry and memory policies. The checkpoint binds their exact content.
-    Its checksum detects corruption, not malicious rewriting or rollback.
+    Keep its independent ledger under trusted storage custody.
     """
 
     @classmethod
@@ -120,31 +96,24 @@ class TrialStore:
         for sha in (protocol_sha256, input_sha256):
             if type(sha) is not str or not re.fullmatch(r"[0-9a-f]{64}", sha) or sha == "0" * 64:
                 raise ValueError("expected a nonzero lowercase SHA-256 digest")
-        self._path = Path(path).absolute()
+        self._snapshot = DurableSnapshot(path)
+        self._previous = None
         self._binding = dict(schema=1, trial_id=trial_id, protocol_sha256=protocol_sha256,
                              input_sha256=input_sha256, token_limit=token_limit)
         self._state = _State(trial_id, token_limit)
         trial_id.encode("utf-8")
-        if create:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-        with _locked(self._path.parent) as fd:
+        with self._snapshot.locked(create=create) as fd:
             if create:
-                if os.path.lexists(self._path):
-                    raise FileExistsError(self._path)
                 self._save(fd, self._state)
             else:
-                self._revision, rows = self._read()
+                self._revision, rows = self._read(fd)
                 self._state.replay(trial_id, rows)
 
-    def _read(self):
-        if not stat.S_ISREG(self._path.lstat().st_mode):
-            raise ValueError("expected a regular checkpoint file")
-        try:
-            body = json.loads(self._path.read_text(encoding="utf-8"), object_pairs_hook=_unique_keys)
-            # Each payload is wrapped by the checkpoint, records array and row.
-            check_json(body, max_depth=MAX_JSON_DEPTH + 3)
-        except RecursionError as exc:
-            raise ValueError("excessive checkpoint nesting") from exc
+    def _read(self, fd):
+        body = self._snapshot.read(fd)
+        self._previous = digest(body)
+        # Each payload is wrapped by the checkpoint, records array and row.
+        check_json(body, max_depth=MAX_JSON_DEPTH + 3)
         if type(body) is not dict or "records" not in body:
             raise ValueError("invalid checkpoint")
         revision = body.pop("sha256", None)
@@ -158,14 +127,15 @@ class TrialStore:
     def _save(self, fd, state):
         body = dict(self._binding, records=list(state.rows.values()))
         revision = digest(body)
-        atomic_write(self._path, dict(body, sha256=revision))
-        os.fsync(fd)
+        snapshot = dict(body, sha256=revision)
+        self._snapshot.write(fd, snapshot, self._previous, commit=atomic_write)
+        self._previous = digest(snapshot)
         self._state = state
         self._revision = revision
 
     def _update(self, operation, *args):
-        with _locked(self._path.parent) as fd:
-            revision, _ = self._read()
+        with self._snapshot.locked() as fd:
+            revision, _ = self._read(fd)
             if revision != self._revision:
                 raise ValueError("stale checkpoint writer, resume before continuing")
             # Discard partial budget changes on validation or persistence failure.

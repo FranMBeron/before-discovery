@@ -112,7 +112,10 @@ class BindingFaultTests(unittest.TestCase):
                 self.assertEqual(other.status, "complete")
                 self.assertEqual(other.remaining, ceiling - packet["simulated_tokens"])
                 self.assertEqual(digest(other.result), packet["report"]["evidence_sha256"])
+                # Supply the full alternate history so the scripted receipt
+                # checks are challenged even with a matching durable ledger.
                 path.replace(state)
+                path.with_suffix(".json.ledger").replace(state.with_suffix(".json.ledger"))
                 packet["state_sha256"] = file_digest(state)
                 return status, json.dumps(packet, sort_keys=True).encode(), cpu
 
