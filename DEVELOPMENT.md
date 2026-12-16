@@ -11,9 +11,70 @@ and readiness assessments below are historical. No live path is authorized.
 | 3 · Freeze and provider | PASS | f4e53f0 d846802 baf29cc 5a98e0d 749916b e2b65f2 4e35afb | `python3 -m unittest test_campaign test_snapshot test_preflight test_codex_runtime test_codex_transport test_transport_receipts test_transport_abort test_freeze_review test_claude_transport` | 69 checks including identity, settings, context, registry, cross-trial reuse and timeouts | Only synthetic evidence, invented dated revision and fake executables. Keep both adapters disabled |
 | 4 · Common agent and recovery | PASS | 5a17260 539cf10 20aa460 906115d 90eeaf2 229f094 c5b2976 | `python3 -m unittest test_agent_session test_agent_isolation_review test_agent_recovery_review test_coding_review test_offline_campaign test_rollback test_durable_integration` | 41 checks in this group. Reproduced and fixed five coordinated pre-seal changes. C follows either sign of the evidence | Keep durable heads and pins under independent custody. Coordinated replacement is outside the trust model |
 | 5 · Synthetic mission | PASS | 90a7427 b9099a5 ca7eac3 9c1d1e8 8f5eef3 c4a422b | `.venv/bin/python -m unittest test_archives test_archive_contract test_acquisition test_mission_tools test_mission_check test_mission_review` | 25 checks including 84 spatial controls, reversal, both four-day shifts, halves, centroid, exclusions, empty scenes and 20 pre-background injections | Generated ephemerides and FITS only. Any new product format needs separate validation |
-| 6 · Review and exports | PARTIAL | 808f0fc 234f9e1 4e35afb | `python3 -m unittest -v` and `.venv/bin/python -m unittest -v` | Baseline 239 tests in each interpreter. Standard skipped 10, environment skipped none. Interim 384 per interpreter | Repeat both suites and verify two clean final exports |
+| 6 · Review and exports | PASS | 56136c4 | `python3 -B -S verify_offline.py --science --seed 101` and repeat with `--seed 202` | Two matching committed exports. Each passed 385 tests in the guarded environment. Four coding cycles verified twice. Three independent reviewers completed | Re-export after any source change. No live readiness claim |
+
+## Verification and handoff
+
+The last tested Python tree is `56136c4a298e48f86e8d41e1693f71a61f0b7304`.
+The closing change to this file records results only. Both temporary exports
+contained 116 committed regular Python sources, with the same SHA-256
+`18c95f4b8bb2a36e70b83c5e04e5a8ceb99d6c85a86e1451c4067f755c01beaa`.
+They used Python 3.9.6, Astropy 6.0.1 and NumPy 1.26.4, an empty temporary
+home, Python network audit hooks and disabled Astropy downloads.
+
+| Run | Standard Python | Local environment |
+|---|---|---|
+| Before edits at 808f0fc | 239 discovered, 10 optional skips, 47.606 s | 239 passed, 52.889 s |
+| Direct after integration | 385 discovered, 31 optional skips, 137.989 s | 385 passed, 117.185 s |
+| Clean export 101 | 385 discovered, 31 optional skips, 104.817 s | 385 passed, 122.401 s |
+| Clean export 202 | 385 discovered, 31 optional skips, 112.268 s | 385 passed, 144.265 s |
+
+```sh
+python3 -m unittest -v
+.venv/bin/python -m unittest -v
+python3 -m benchmark
+tmp=$(mktemp -d)
+python3 -m bd demo --report "$tmp/offline.json"
+python3 -m bd replay --report "$tmp/offline.json"
+python3 -B -S verify_offline.py --science --seed 101
+python3 -B -S verify_offline.py --science --seed 202
+git diff --check 808f0fc HEAD
+git diff --check
+```
+
+The direct preview validated 18 assignments. The 523-byte demo report was
+created in a new temporary directory and replay matched. Both committed
+exports also repeated the preview and demo replay. The older fixed checks
+covered 18 arithmetic and 18 sky checks per seed, with zero credited
+trials because primary provider limits remained unmeasured.
+
+The integrated coding exercise ran a clean cycle and a faulted cycle per
+seed, 72 slots in all. Every cycle persisted the 18 assignments before the
+first grant and covered all six orders. C used measured probes 0, +2, −2
+and then followed +4 for 101 or −4 for 202. Each snapshot verified twice.
+Clean cycles had 324 distinct action IDs, 216 synthetic price units and no
+unresolved actions each. Each adverse cycle had 240 distinct action IDs,
+three recovered sessions, two charged retries, seven unresolved actions,
+one omitted result and one missing replay. Nine slots met the fixture rules.
+The 136 units for completed scripts exclude other confirmed expenses.
+Controller totals retain known costs for missing scores and stay undefined
+when unresolved work prevents reconciliation. These counts test software
+behavior only.
+
+The integrated double edits and tests bounded arithmetic expressions.
+The FITS challenge and fake planner transport are separate offline checks.
+The host uses one OS user. Worker memory is sampled at message boundaries
+and exit. Data accounting covers raw inputs and pipe traffic. GPU usage
+is zero by construction. Tokens and prices are invented. Future work needs
+independent custody of pins and ledgers, host isolation and hard Linux limits,
+real identity and usage attestations, and separate authorization. Neither
+adapter is enabled. No live experiment or scientific result is implied.
 
 ## Engineering journal
+
+- 17:15:42 ART · The second clean export finished. The six offline gates have
+  evidence. Both exported manifests match. The final handoff changes this
+  development record only. All work remains local on harness-abc.
 
 - 17:02 ART · Both interruption matrices passed at c5b2976. Run
   `python3 -B -S -c 'from stress_recovery import matrix; print(matrix(101), flush=True); print(matrix(202), flush=True)'`.
