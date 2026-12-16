@@ -61,7 +61,7 @@ fn fields(value: &V, names: &[&str]) -> Result<(), String> {
 
 fn text(value: &V) -> Result<(), String> {
     match value.as_str() {
-        Some(s) if !s.trim().is_empty() && s.len() <= 256 => Ok(()),
+        Some(s) if crate::policy::valid_text(s) => Ok(()),
         _ => Err("invalid hypothesis or reason".into()),
     }
 }
@@ -119,8 +119,8 @@ struct Test {
     samples: usize,
     metric: Metric,
     statistic: Statistic,
-    low: f64,
-    high: f64,
+    low: V,
+    high: V,
     stop: Stop,
 }
 
@@ -162,8 +162,10 @@ impl Test {
         if interval.len() != 2 {
             return Err("expected two interval bounds".into());
         }
-        let (low, high) = (number(&interval[0])?, number(&interval[1])?);
-        if low > high {
+        number(&interval[0])?;
+        number(&interval[1])?;
+        let (low, high) = (interval[0].clone(), interval[1].clone());
+        if low.numeric_cmp(&high).ok_or("invalid interval")?.is_gt() {
             return Err("reversed interval".into());
         }
         let stop = match plan["stopping"].as_str() {
@@ -187,19 +189,23 @@ impl Test {
         if rows.len() != self.samples {
             return Err("incomplete measurement".into());
         }
+        // Python sums integers exactly until the first float. At most 128
+        // signed 64-bit samples fit in an i128 without overflow.
+        let mut integer_sum = Some(0i128);
         let mut sum = 0.0;
-        let mut best: Option<(f64, V)> = None;
+        let mut best: Option<V> = None;
         for (index, row) in rows.iter().enumerate() {
             fields(row, &["dx", "flux", "uncertainty", "count"])?;
             let dx = i128::from(self.start) + index as i128 * i128::from(self.stride);
-            let flux = number(&row["flux"])?;
+            number(&row["flux"])?;
             let uncertainty = number(&row["uncertainty"])?;
             if row["dx"].as_i64().map(i128::from) != Some(dx)
                 || row["count"].as_i64().unwrap_or(0) <= 0 || uncertainty <= 0.0
             {
                 return Err("invalid measurement".into());
             }
-            let snr = finite(flux / uncertainty)?;
+            let snr = finite(row["flux"].numeric_ratio(&row["uncertainty"])
+                .ok_or("invalid signal-to-noise ratio")?)?;
             // Preserve the original numeric JSON type for min and max.
             let value = match self.metric {
                 Metric::Flux => row["flux"].clone(),
@@ -207,26 +213,39 @@ impl Test {
                 Metric::Count => row["count"].clone(),
                 Metric::Snr => V::Float(snr),
             };
-            let x = number(&value)?;
-            sum += x;
-            let replace = match &best {
-                None => true,
-                Some((previous, _)) => match self.statistic {
-                    Statistic::Min => x < *previous,
-                    Statistic::Max => x > *previous,
-                    Statistic::Mean => false,
-                },
-            };
-            if replace {
-                best = Some((x, value));
+            if matches!(self.statistic, Statistic::Mean) {
+                if let (Some(total), V::Int(i)) = (&mut integer_sum, &value) {
+                    *total += i128::from(*i);
+                } else {
+                    if let Some(total) = integer_sum.take() {
+                        sum = total as f64;
+                    }
+                    sum += number(&value)?;
+                }
+            } else {
+                let replace = match &best {
+                    None => true,
+                    Some(previous) => {
+                        let order = value.numeric_cmp(previous).ok_or("invalid statistic")?;
+                        if matches!(self.statistic, Statistic::Min) { order.is_lt() }
+                        else { order.is_gt() }
+                    }
+                };
+                if replace {
+                    best = Some(value);
+                }
             }
         }
         let measured = match self.statistic {
-            Statistic::Mean => V::Float(sum / self.samples as f64),
-            _ => best.ok_or("missing measurement")?.1,
+            Statistic::Mean => V::Float(match integer_sum {
+                Some(n) => crate::json::integer_ratio(n, self.samples as i64),
+                None => sum / self.samples as f64,
+            }),
+            _ => best.ok_or("missing measurement")?,
         };
-        let x = measured.as_f64().ok_or("invalid statistic")?;
-        Ok((measured, self.low <= x && x <= self.high))
+        let matched = self.low.numeric_cmp(&measured).ok_or("invalid statistic")?.is_le()
+            && measured.numeric_cmp(&self.high).ok_or("invalid statistic")?.is_le();
+        Ok((measured, matched))
     }
 }
 
