@@ -1,3 +1,13 @@
+## Executor milestone · 17:35 ART · harness-abc af42ba0
+
+| Gate | Status | Agents and SHA | Reproduction and evidence | Next step |
+|---|---|---|---|---|
+| 2–4 | PARTIAL | provider 2791145, workspace dcedfc2, mission 952f903 | `.venv/bin/python -m unittest -v test_executor_provider test_executor_workspace test_executor_mission` groups passed 4, 10 and 7 checks separately. Direct prepare and drive smoke on seed 101 used 3 assigned slots, 21 actions each, with receipt-only reopens | Verify all orders and blind scoring |
+| 5–6 | PARTIAL | resources af42ba0, recovery 631e3f3 | `python3 -m unittest -v test_executor_resources test_executor_recovery` groups passed 7 and 9 separately, also under the venv. Includes 20 publication interruptions | Exercise integrated process loss and replay |
+| 1, 7 | PARTIAL | Integrator, working tree after af42ba0 | Three distinct sessions, C runtime digest only on C, no external calls | Complete CLI, faulted exports and independent review |
+
+Start 17:24:53, verification window 18:42:53–18:54:53 ART. Both agent waves finished their initial modules.
+
 # Offline executor sprint · 2026-12-16 ART
 
 Wall clock start 17:24:53 ART. Verification and handoff only from 18:42:53.
