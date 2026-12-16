@@ -61,30 +61,62 @@ def score(rules, report, observation, replay):
     Missing independent replay is unknown and cannot qualify for success.
     """
     _check_observation(observation)
-    reason = observation["failure_reason"]
     error = false_positives = replay_success = None
-    if not _evidence_valid(report):
-        reason = reason or "invalid_evidence"
-    else:
+    if _evidence_valid(report):
         error = abs(report["value"] - rules.expected)
         false_positives = int(report["control"] != rules.control)
         if replay is not None:
-            replay_success = _evidence_valid(replay) and replay == report
+            # Detect accidental reuse. The controller must still verify provenance.
+            replay_success = replay is not report and _evidence_valid(replay) and replay == report
+    return {
+        "task": rules.task, "rules_sha256": rules.sha256, "observation": deepcopy(observation),
+        **_outcome(observation, error, false_positives, replay_success),
+    }
+
+
+def _outcome(observation, error, false_positives, replay_success):
+    reason = observation["failure_reason"]
+    if error is None:
+        if false_positives is not None or replay_success is not None:
+            raise ValueError("inconsistent missing evidence")
+        reason = reason or "invalid_evidence"
+    else:
+        if (type(error) is not int or error < 0 or type(false_positives) is not int
+                or false_positives not in (0, 1)
+                or (replay_success is not None and type(replay_success) is not bool)):
+            raise ValueError("invalid evidence metrics")
         if false_positives:
             reason = reason or "negative_control_failed"
         elif error:
             reason = reason or "incorrect"
         elif replay_success is not True:
-            reason = reason or ("missing_replay" if replay is None else "replay_failed")
+            reason = reason or ("missing_replay" if replay_success is None else "replay_failed")
     elapsed = observation["metrics"]["wall_seconds"]
     return {
-        "task": rules.task, "rules_sha256": rules.sha256, "observation": deepcopy(observation),
         "success": reason is None, "failure_reason": reason,
         "validated_detections": int(error == 0 and false_positives == 0 and replay_success is True),
         "false_positives": false_positives, "error": error, "replay_success": replay_success,
         "time_to_valid": elapsed if reason is None else None,
         "censored_at": elapsed if reason is not None else None,
     }
+
+
+def _check_score(row):
+    """Recheck consistency. The controller remains responsible for authentic scores."""
+    if type(row) is not dict:
+        raise ValueError("expected a score")
+    fields = row.copy()
+    try:
+        fields.pop("task")
+        fields.pop("rules_sha256")
+        observation = fields.pop("observation")
+        _check_observation(observation)
+        expected = _outcome(observation, fields["error"], fields["false_positives"],
+                            fields["replay_success"])
+        if digest(fields) != digest(expected):
+            raise ValueError("inconsistent score")
+    except (KeyError, TypeError) as error:
+        raise ValueError("invalid score") from error
 
 
 def _arm_summary(rows):
@@ -124,8 +156,7 @@ def aggregate(assignments, results):
                    "validated_detections": None, "false_positives": None, "error": None,
                    "replay_success": None, "rules_sha256": None}
         else:
-            if type(row["success"]) is not bool or row["success"] != (row["failure_reason"] is None):
-                raise ValueError("invalid score")
+            _check_score(row)
             contracts.add((row["task"], row["rules_sha256"], digest(row["observation"]["limits"])))
         group[arm] = dict(row, workspace=workspace)
     if not blocks or any(group.keys() != {"A", "B", "C"} for group in blocks.values()):

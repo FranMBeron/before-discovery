@@ -86,6 +86,32 @@ class EvaluatorTests(unittest.TestCase):
             row = score(RULES, receipt(), observed(**changes), receipt())
             self.assertEqual(row["failure_reason"], reason)
 
+    def test_direct_report_alias_is_not_an_independent_replay(self):
+        report = receipt()
+        row = score(RULES, report, observed(), report)
+        self.assertFalse(row["success"])
+        self.assertFalse(row["replay_success"])
+        self.assertEqual(row["failure_reason"], "replay_failed")
+        self.assertEqual(row["validated_detections"], 0)
+
+    def test_aggregate_rejects_inconsistent_outcomes_and_edited_observations(self):
+        for failed in (score(RULES, receipt(), observed("crash"), receipt()),
+                       score(RULES, receipt(), observed(), None),
+                       score(RULES, receipt(8), observed(), receipt(8)),
+                       score(RULES, receipt(control=1), observed(), receipt(control=1))):
+            edited = dict(failed, success=True, failure_reason=None, validated_detections=1,
+                          time_to_valid=4, censored_at=None)
+            with self.subTest(reason=failed["failure_reason"]), self.assertRaises(ValueError):
+                aggregate(JOBS, {"0-A": edited})
+        passed = score(RULES, receipt(), observed(), receipt())
+        for changes in (dict(error=False), dict(false_positives=False), dict(replay_success=1),
+                        dict(validated_detections=0), dict(time_to_valid=0)):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                aggregate(JOBS, {"0-A": dict(passed, **changes)})
+        passed["observation"]["metrics"]["cost"] = 0
+        with self.assertRaises(ValueError):
+            aggregate(JOBS, {"0-A": passed})
+
     def test_paired_denominators_include_every_assignment_and_failed_costs(self):
         passed = score(RULES, receipt(), observed(), receipt())
         failed = score(RULES, None, observed("crash"), None)

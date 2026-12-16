@@ -15,7 +15,8 @@ LIMITS = frozenset({"tokens", "wall_seconds", "cpu_seconds", "gpu_seconds",
 _METRICS = ("input_tokens", "output_tokens", "cached_tokens", "reasoning_tokens",
             "cpu_seconds", "gpu_seconds", "memory_bytes", "bytes_read",
             "bytes_transferred", "cost")
-_WORK = {"setup", "planning", "provider", "tool", "orchestration", "retry"}
+_ATTEMPTS = {"provider", "tool", "retry"}
+_WORK = _ATTEMPTS | {"setup", "planning", "orchestration"}
 _EVENTS = _WORK | {"intervention", "incident", "finish"}
 _STATUSES = {"ok", "failed", "timeout", "crash", "abstention", "budget_exhausted",
              "rejected", "interrupted"}
@@ -116,12 +117,14 @@ class Observer:
             reason = "limit_exceeded"
         elif missing:
             reason = "unverified_limit"
+        elif not any(e["kind"] in _ATTEMPTS and e["status"] == "ok" for e in events):
+            reason = "no_successful_attempt"
         return {
             "status": status, "metrics": metrics, "limits": self._limits.copy(),
             "events": self.events,
             "missing": missing, "exceeded": exceeded, "within_limits": not (missing or exceeded),
             "assisted": assisted, "failure_reason": reason,
-            "attempts": sum(e["kind"] in {"provider", "tool", "retry"} for e in events),
+            "attempts": sum(e["kind"] in _ATTEMPTS for e in events),
             "retries": sum(e["kind"] == "retry" for e in events),
             "failures": sum(e["kind"] in _WORK and e["status"] != "ok" for e in events),
             "interventions": sum(e["kind"] == "intervention" for e in events),

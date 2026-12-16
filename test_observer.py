@@ -74,6 +74,22 @@ class ObserverTests(unittest.TestCase):
         self.assertEqual(set(observer.summary()["missing"]), set(LIMITS) - {"wall_seconds"})
         self.assertIsNone(observer.summary()["metrics"]["cost"])
 
+    def test_finish_requires_a_successful_attempt_even_when_usage_is_known(self):
+        for kind, status in (("finish", "ok"), ("setup", "ok"), ("planning", "ok"),
+                             ("provider", "failed"), ("tool", "timeout")):
+            with self.subTest(kind=kind, status=status):
+                observer = Observer(LIMITS)
+                observer.record(kind, 1, usage=USAGE, status=status)
+                if kind != "finish":
+                    observer.record("finish", 2)
+                self.assertTrue(observer.summary()["within_limits"])
+                self.assertEqual(observer.summary()["failure_reason"], "no_successful_attempt")
+        observer = Observer(LIMITS)
+        observer.record("provider", 1, status="failed", usage=USAGE)
+        observer.record("retry", 2, usage=USAGE)
+        observer.record("finish", 3)
+        self.assertIsNone(observer.summary()["failure_reason"])
+
     def test_validate_limits_events_and_isolate_snapshots(self):
         for limits in ({}, dict(LIMITS, arm="A"), dict(LIMITS, cpu_seconds=True),
                        dict(LIMITS, tokens=0), dict(LIMITS, wall_seconds=math.nan)):
