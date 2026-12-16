@@ -9,6 +9,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 from secrets import token_hex
 import selectors
 import signal
@@ -222,26 +223,29 @@ def _trial(job, request, image):
         status = "timeout"
     elif total_cpu is not None and total_cpu > limits["cpu_seconds"]:
         status = "budget_exhausted"
-    # Only locally measured quantities enter the common observer. In particular
-    # the fixture's simulated tokens are not measurements of provider usage.
-    # One attempted scripted-provider process per dispatch, even on lost output.
-    observer.record("provider" if dispatched else "setup", elapsed,
-                    usage={"cpu_seconds": total_cpu}, status=status)
-    observer.record("finish", elapsed, status=status)
     row = {
         "workspace": job["workspace"], "block": job["block"], "arm": arm,
         "session": request["session"], "input_sha256": request["input_sha256"],
+        "dispatched": dispatched, "request_sha256": digest(request),
         "status": status, "wall_seconds": elapsed, "worker_cpu_seconds": worker_cpu,
         "controller_cpu_seconds": controller_cpu, "simulated_tokens": packet.get("simulated_tokens"),
         "report": packet.get("report"), "state_sha256": packet.get("state_sha256"),
     }
-    return row, observer.summary()
+    return row, _observe(observer, row)
 
 
-def measured_cycle(seed=42):
-    """Run only the 18 generated assignments. Return telemetry and blinded scores."""
-    start = time.monotonic()
-    cpu = time.thread_time()
+def _observe(observer, row):
+    # One attempted process per dispatch, even on lost output. Scripted
+    # token charges are never measurements of provider usage.
+    worker = row["worker_cpu_seconds"]
+    total = None if worker is None else worker + row["controller_cpu_seconds"]
+    observer.record("provider" if row["dispatched"] else "setup", row["wall_seconds"],
+                    usage={"cpu_seconds": total}, status=row["status"])
+    observer.record("finish", row["wall_seconds"], status=row["status"])
+    return observer.summary()
+
+
+def _fixture(seed):
     plan = preview(seed)
     validate_preview(plan)
     image = _sources()
@@ -257,21 +261,113 @@ def measured_cycle(seed=42):
              "control": inputs["controls"][0] + inputs["controls"][1]}
     rules = freeze(shared["task"], truth["value"], truth["control"])
     replay = dict(truth, evidence_sha256=digest(truth))
+    common = dict(protocol_sha256=protocol_hash, limits=shared["limits"], brief=brief,
+                  inputs=inputs, input_sha256=input_hash)
+    header = dict(mode="measured-synthetic-check", live_ready=False, plan_sha256=digest(plan),
+                  input_sha256=input_hash, source_sha256=source_hash, protocol_sha256=protocol_hash)
+    return plan, image, common, header, rules, replay
+
+
+def measured_cycle(seed=42):
+    """Run only the 18 generated assignments. Return telemetry and blinded scores."""
+    start = time.monotonic()
+    cpu = time.thread_time()
+    plan, image, common, header, rules, replay = _fixture(seed)
+    cycle_nonce = token_hex(32)
     prep = {"wall_seconds": time.monotonic() - start, "cpu_seconds": time.thread_time() - cpu}
     rows = []
     scores = {}
-    cycle_nonce = token_hex(32)
     for job in plan["assignments"]:
-        request = {
-            "session": digest([cycle_nonce, job["workspace"], uuid4().hex]),
-            "route": _ROUTES[job["arm"]],
-            "protocol_sha256": protocol_hash, "limits": shared["limits"], "brief": brief,
-            "inputs": inputs, "input_sha256": input_hash,
-        }
+        session = digest([cycle_nonce, job["workspace"], uuid4().hex])
+        request = dict(common, session=session, route=_ROUTES[job["arm"]])
         row, observation = _trial(job, request, image)
         rows.append(row)
         scores[job["workspace"]] = score(rules, row["report"], observation, replay)
-    return {"mode": "measured-synthetic-check", "live_ready": False,
-            "plan_sha256": digest(plan), "input_sha256": input_hash,
-            "source_sha256": source_hash, "protocol_sha256": protocol_hash, "preparation": prep,
-            "rows": rows, "summary": aggregate(plan["assignments"], scores)}
+    return dict(header, preparation=prep, rows=rows, rows_sha256=digest(rows),
+                summary=aggregate(plan["assignments"], scores))
+
+
+def _hash(value):
+    return (type(value) is str and re.fullmatch("[0-9a-f]{64}", value)
+            and int(value, 16) != 0)
+
+
+def _seconds(value):
+    return type(value) in (float, int) and 0 <= value <= sys.float_info.max
+
+
+def _verify_row(row, job, common):
+    if type(row) is not dict or row.keys() != {
+            "workspace", "block", "arm", "session", "input_sha256", "request_sha256", "dispatched",
+            "status", "wall_seconds", "worker_cpu_seconds", "controller_cpu_seconds",
+            "simulated_tokens", "report", "state_sha256"}:
+        raise ValueError("unexpected telemetry fields")
+    for name in ("workspace", "block", "arm"):
+        if type(row[name]) is not type(job[name]) or row[name] != job[name]:
+            raise ValueError("unexpected assignment")
+    request = dict(common, session=row["session"], route=_ROUTES[job["arm"]])
+    if (not _hash(row["session"]) or row["request_sha256"] != digest(request)
+            or row["input_sha256"] != common["input_sha256"]):
+        raise ValueError("invalid session binding")
+    dispatched = row["dispatched"]
+    worker = row["worker_cpu_seconds"]
+    status = row["status"]
+    if (type(dispatched) is not bool or not _seconds(row["controller_cpu_seconds"])
+            or not _seconds(row["wall_seconds"]) or (worker is not None and not _seconds(worker))
+            or (not dispatched and worker != 0)
+            or status not in ("ok", "timeout", "crash", "budget_exhausted", "rejected")):
+        raise ValueError("invalid measured event")
+    if row["report"] is None:
+        if status == "ok" or row["state_sha256"] is not None or row["simulated_tokens"] is not None:
+            raise ValueError("unexpected empty receipt")
+    elif (not dispatched or worker is None or not _evidence_valid(row["report"])
+          or type(row["simulated_tokens"]) is not int or row["simulated_tokens"] != 2
+          or (not _hash(row["state_sha256"]) if job["harness"] else row["state_sha256"] is not None)):
+        raise ValueError("invalid measured receipt")
+    observation = _observe(Observer(common["limits"]), row)
+    exceeded = observation["exceeded"]
+    if "wall_seconds" in exceeded:
+        if status != "timeout":
+            raise ValueError("wall timeout not recorded")
+    elif "cpu_seconds" in exceeded:
+        if status != "budget_exhausted":
+            raise ValueError("CPU overrun not recorded")
+    elif row["report"] is not None and status != "ok":
+        raise ValueError("unexpected report for a failed worker")
+    return observation
+
+
+def verify_measured(snapshot, seed=42):
+    """Recompute scores from trusted saved rows without launching workers.
+
+    State hashes record the controller's original readback. Temporary files
+    no longer exist. These unsigned hashes cannot prove execution or prevent
+    a coordinated rewrite of the measurements and their commitments.
+    """
+    plan, _, common, header, rules, replay = _fixture(seed)
+    try:
+        if (type(snapshot) is not dict
+                or json.loads(json.dumps(snapshot, allow_nan=False)) != snapshot):
+            raise ValueError("expected a JSON snapshot")
+        prep = snapshot["preparation"]
+        if (type(prep) is not dict or prep.keys() != {"wall_seconds", "cpu_seconds"}
+                or not all(_seconds(v) for v in prep.values())):
+            raise ValueError("invalid shared preparation")
+        rows = snapshot["rows"]
+        jobs = plan["assignments"]
+        if type(rows) is not list or len(rows) != len(jobs):
+            raise ValueError("missing assigned worker rows")
+        scores = {}
+        sessions = set()
+        for job, row in zip(jobs, rows):
+            observation = _verify_row(row, job, common)
+            if row["session"] in sessions:
+                raise ValueError("repeated session")
+            sessions.add(row["session"])
+            scores[job["workspace"]] = score(rules, row["report"], observation, replay)
+        expected = dict(header, preparation=prep, rows=rows, rows_sha256=digest(rows),
+                        summary=aggregate(jobs, scores))
+        if digest(expected) != digest(snapshot):
+            raise ValueError("inconsistent measured snapshot")
+    except (TypeError, KeyError, OverflowError, RecursionError) as exc:
+        raise ValueError("invalid measured snapshot") from exc
