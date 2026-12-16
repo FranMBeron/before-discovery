@@ -1,3 +1,28 @@
+# Offline engineering sprint · 2026-12-16 Buenos Aires (UTC−03:00)
+
+Start 16:13:43. Reserve 17:33:43–17:43:43 for final verification and handoff.
+Hard stop 17:43:43. Clean local harness-abc base 808f0fc. All older deadlines
+and readiness assessments below are historical. No live path is authorized.
+
+| Gate | Status | Revision | Reproduce | Evidence | Residual risk and next step |
+|---|---|---|---|---|---|
+| 1 · Scoring | PARTIAL | 9ef6812 | python3 -m unittest test_evaluator test_classification test_simulation test_offline_replay | 29 tests including 24 binary/control/replay combinations, submission order and missing pairs | Cross-review with the common agent |
+| 2 · Time and budgets | PARTIAL | 2cf2683 256383e | python3 -m unittest test_trial_clock test_spending | Reproduced 121 s verification timeout. Participant clock now stops before validation. Added cost cap | Integrate per-action receipts, cancellation and all resource ceilings. Linux enforcement unverified |
+| 3 · Freeze and provider | PARTIAL | f4e53f0 | python3 -m unittest test_campaign test_preflight | 15 checks on commitments and private directories | Review transport identity, validate integration and replay. No provider access |
+| 4 · Common agent and recovery | PARTIAL | 5a17260 | python3 -m unittest test_rollback test_checkpoint test_binding_faults test_runtime test_dispatch_faults test_recovery | 37 checks including valid prepared rollback and lost projection writes | Independent controller custody required against coordinated rollback. Exercise through agent |
+| 5 · Synthetic mission | PARTIAL | 90a7427 | python3 -m unittest test_archives test_archive_contract | 6 checks for narrow offline tables | Add independent control and injection evaluation. No external format guarantee |
+| 6 · Review and exports | PARTIAL | 808f0fc | python3 -m unittest -v and .venv/bin/python -m unittest -v | Baseline 239 tests in each interpreter. Standard skipped 10, environment skipped none | Repeat after integration and verify two clean exports |
+
+## Engineering journal
+
+- 16:18 ART · Baseline completed before edits. Three parallel engineering
+  lanes cover evaluation and synthetic science, provider and freeze, and
+  recovery and accounting. Integrator owns controller, common agent and Git.
+  The initial false timeout and binary scoring regressions were reproduced
+  before correction. This section tracks software checks on invented inputs.
+
+---
+
 # Offline acceptance · 2026-12-16 ART
 
 Base `83e7ee2` with `7fed475` criteria. Local work only. Final integration from 13:35:25 and hard stop at 13:45:25. On resume check the clock, branch, changes and log before continuing. Historical instructions below do not apply.
