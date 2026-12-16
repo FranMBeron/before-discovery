@@ -60,6 +60,8 @@ class _State:
         return True
 
     def close(self, action, used_tokens, receipt):
+        if self.rows.get(action.key, {}).get("prepared"):
+            raise ValueError("claim prepared work before accepting a receipt")
         if not self.budget.close(action, used_tokens):
             if digest(self.rows[action.key]["receipt"]) != digest(receipt):
                 raise ValueError("conflicting action receipt")
@@ -67,14 +69,32 @@ class _State:
         self.rows[action.key].update(used=used_tokens, receipt=receipt)
         return True
 
+    def prepare(self, action, tokens, proposal):
+        if not self.reserve(action, tokens, proposal):
+            return False
+        self.rows[action.key]["prepared"] = True
+        return True
+
+    def claim(self, action):
+        row = self.rows.get(action.key)
+        if not row or not row.get("prepared"):
+            return False
+        # Check trial ownership using the existing reservation before dispatch.
+        self.budget.reserve(action, row["tokens"])
+        del row["prepared"]
+        return True
+
     def replay(self, trial_id, rows):
         if type(rows) is not list:
             raise ValueError("expected checkpoint records")
         for row in rows:
-            if type(row) is not dict or set(row) != {"key", "tokens", "proposal", "used", "receipt"}:
+            if type(row) is not dict or set(row) - {"prepared"} != {"key", "tokens", "proposal", "used", "receipt"}:
                 raise ValueError("invalid checkpoint record")
             action = ActionId(trial_id, row["key"])
-            if not self.reserve(action, row["tokens"], _payload(row["proposal"])):
+            if "prepared" in row and row["prepared"] is not True:
+                raise ValueError("invalid dispatch state")
+            reserve = self.prepare if "prepared" in row else self.reserve
+            if not reserve(action, row["tokens"], _payload(row["proposal"])):
                 raise ValueError("duplicate action in checkpoint")
             if row["used"] is not None or row["receipt"] is not None:
                 self.close(action, row["used"], _payload(row["receipt"]))
@@ -157,6 +177,13 @@ class TrialStore:
 
     def reserve(self, action: ActionId, tokens: int, proposal: dict) -> bool:
         return self._update(_State.reserve, action, tokens, _payload(proposal))
+
+    def prepare(self, action: ActionId, tokens: int, proposal: dict) -> bool:
+        """Hold tokens without authorizing work. Only claim can authorize this path."""
+        return self._update(_State.prepare, action, tokens, _payload(proposal))
+
+    def claim(self, action: ActionId) -> bool:
+        return self._update(_State.claim, action)
 
     def close(self, action: ActionId, used_tokens: int, receipt: dict) -> bool:
         return self._update(_State.close, action, used_tokens, _payload(receipt))

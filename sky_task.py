@@ -38,17 +38,21 @@ class OffsetPlanner:
     def __init__(self, input_sha256):
         self._input = input_sha256
 
-    def propose(self, context, max_tokens):
+    def propose(self, context, max_tokens, *, completed=0):
         if type(max_tokens) is not int or max_tokens < 2:
             raise ValueError("two simulated tokens required")
         samples = {}
         refs = []
         for line in context.splitlines():
             record = json.loads(line)
-            if record["type"] == "observation" and not record["failed"]:
+            if record["type"] == "observation":
+                if record["failed"]:
+                    return {"abstain": "Incomplete aperture coverage", "refs": [record["ref"]]}, 2
                 row = json.loads(record["summary"])
                 samples[row["dx"]] = row["flux"] / row["uncertainty"]
                 refs.append(record["ref"])
+        if len(samples) != completed:
+            return {"abstain": "Incomplete measurement history", "refs": refs}, 2
         for dx in (0, 2, -2):
             if dx not in samples:
                 break
@@ -62,3 +66,20 @@ class OffsetPlanner:
             "prediction": {"unit": "adu", "min_snr": 15.0},
             "max_tokens": 1, "stop": "match", "refs": refs,
         }, 2
+
+
+def drive(runtime, planner):
+    """Advance an offline offset task until terminal or awaiting reconciliation."""
+    if type(planner) is not OffsetPlanner:
+        raise ValueError("only the offline offset planner is supported")
+    while runtime.status in ("ready", "prepared"):
+        if runtime.status == "ready" and not runtime.prepare_next():
+            return
+        if runtime.execute_prepared():
+            continue
+        request = runtime.claim_prepared()
+        if request is None:
+            return
+        proposal, used = planner.propose(request.payload["context"], request.tokens,
+                                         completed=runtime.steps)
+        runtime.submit(request.action, used, proposal)

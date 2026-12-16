@@ -56,7 +56,7 @@ class Runtime:
 
     def _restore(self):
         self._history = self._origin
-        self._memory = Memory(self._trial)
+        self._memory = Memory(self._origin)
         self._step = 0
         self._plan = None
         self._status = "ready"
@@ -70,7 +70,8 @@ class Runtime:
                     or digest(request.payload) != digest(row["proposal"])):
                 raise ValueError("invalid action history")
             if row["receipt"] is None:
-                self._status = "pending"
+                self._status = "prepared" if row.get("prepared") else "pending"
+                self._request = request
                 break
             remaining -= row["used"]
             self._apply(request, row["receipt"], remaining)
@@ -81,6 +82,10 @@ class Runtime:
     @property
     def status(self):
         return self._status
+
+    @property
+    def steps(self):
+        return self._step
 
     @property
     def stop_reason(self):
@@ -123,6 +128,35 @@ class Runtime:
             self._status = "pending"
             return request
         return None
+
+    def prepare_next(self) -> bool:
+        """Persist work before dispatch. A prepared request is still unclaimed."""
+        self._check_input()
+        request = self._next(self.remaining)
+        if request and self._store.prepare(request.action, request.tokens, request.payload):
+            self._restore()
+            return True
+        return False
+
+    def claim_prepared(self) -> Optional[Request]:
+        self._check_input()
+        if self.status == "prepared" and self._store.claim(self._request.action):
+            self._status = "pending"
+            return deepcopy(self._request)
+        return None
+
+    def execute_prepared(self) -> bool:
+        """Run one registered local, token-free operation with a durable claim."""
+        if self.status != "prepared" or self._request.kind != "tool":
+            return False
+        request = self.claim_prepared()
+        if request is None:
+            return False
+        try:
+            result = self._registry.execute(request.payload["name"], request.payload["arguments"])
+        except ValueError:
+            return self.reconcile(request.action, 0, {"failed": True})
+        return self.reconcile(request.action, 0, {"result": result})
 
     def _apply(self, request, receipt, remaining):
         key = f"{request.kind}-{self._step}"
