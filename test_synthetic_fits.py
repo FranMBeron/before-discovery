@@ -57,3 +57,22 @@ class SyntheticFitsTests(unittest.TestCase):
         for raw in ("path.fits", b"data", {"frames": []}):
             with self.subTest(raw=raw), self.assertRaises(ValueError):
                 roundtrip(raw)
+
+    def test_reject_tangent_horizon_and_far_hemisphere(self):
+        for ra in (89.99999999999, 180.0):
+            raw = make_scene(2, frames=2)
+            raw["wcs"].update(ra_deg=0.0, dec_deg=0.0)
+            raw["ephemeris"][0].update(ra_deg=ra, dec_deg=0.0)
+            with self.subTest(ra=ra), self.assertRaises(ValueError):
+                roundtrip(raw)
+
+    def test_reject_nonfinite_wcs_output_for_valid_direction(self):
+        from astropy.utils import data
+        with data.conf.set_temp("allow_internet", False):
+            from astropy.utils import iers
+            with iers.conf.set_temp("auto_download", False):
+                import numpy as np
+                with patch("astropy.wcs.WCS.all_world2pix",
+                           return_value=np.array([[1.0, float("nan")]])):
+                    with self.assertRaises(ValueError):
+                        roundtrip(make_scene(2, frames=2))

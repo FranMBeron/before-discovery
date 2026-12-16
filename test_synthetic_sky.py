@@ -97,6 +97,14 @@ class SkyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             run(sky_tools(scene), dx=0, dy=0)
 
+    def test_positive_uncertainty_cannot_produce_infinite_signal_to_noise(self):
+        scene = make_scene(1)
+        for i, frame in enumerate(scene["frames"]):
+            frame["pixels"] = [[(x % 3 - 1) * 1e-310 for x in range(25)] for _ in range(25)]
+            frame["pixels"][12][10 + i] = 1e9
+        with self.assertRaisesRegex(ValueError, "signal-to-noise"):
+            run(sky_tools(scene), dx=0, dy=0)
+
     def test_masking_background_subtraction_and_uncertainty(self):
         scene = make_scene(2, injected=False, size=15, frames=3)
         # Construct an image with an exactly known median and MAD in each frame.

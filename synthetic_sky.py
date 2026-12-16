@@ -182,6 +182,8 @@ def sky_tools(raw) -> ToolRegistry:
         sigma = math.hypot(*(s / len(samples) for samples in bins for _, s in samples))
         if sigma <= 0:
             raise ValueError("stack uncertainty below floating-point resolution")
+        if not math.isfinite(flux / sigma):
+            raise ValueError("non-finite stack signal-to-noise ratio")
         return {"flux": flux, "uncertainty": sigma, "unit": "adu"}
 
     index = (IntegerArgument("frame", 0, len(frames) - 1),)

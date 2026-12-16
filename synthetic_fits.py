@@ -3,7 +3,7 @@ from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from synthetic_sky import _validate
+from synthetic_sky import _project, _validate
 
 
 def roundtrip(raw):
@@ -14,6 +14,11 @@ def roundtrip(raw):
     Opening only our own temporary files keeps this path offline and synthetic.
     """
     _validate(raw)
+    # Apply the same tangent-hemisphere cutoff as project.v1. The pixel
+    # positions returned below are still computed independently by Astropy.
+    center = len(raw["frames"][0]["pixels"]) // 2
+    for point in raw["ephemeris"]:
+        _project(raw["wcs"], point, center)
     from astropy.utils import data
 
     with data.conf.set_temp("allow_internet", False):
@@ -53,6 +58,8 @@ def _transfer(raw, folder):
             })
             model = WCS(hdus[0].header)
             xy = model.all_world2pix([[point["ra_deg"], point["dec_deg"]]], 0)
+            if not np.isfinite(xy).all():
+                raise ValueError("non-finite FITS projection")
             positions.append(xy[0].tolist())
     _validate(rebuilt)
     return rebuilt, positions
