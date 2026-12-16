@@ -6,14 +6,26 @@ and readiness assessments below are historical. No live path is authorized.
 
 | Gate | Status | Revision | Reproduce | Evidence | Residual risk and next step |
 |---|---|---|---|---|---|
-| 1 · Scoring | PARTIAL | 9ef6812 | python3 -m unittest test_evaluator test_classification test_simulation test_offline_replay | 29 tests including 24 binary/control/replay combinations, submission order and missing pairs | Cross-review with the common agent |
-| 2 · Time and budgets | PARTIAL | 2cf2683 256383e | python3 -m unittest test_trial_clock test_spending | Reproduced 121 s verification timeout. Participant clock now stops before validation. Added cost cap | Integrate per-action receipts, cancellation and all resource ceilings. Linux enforcement unverified |
-| 3 · Freeze and provider | PARTIAL | f4e53f0 | python3 -m unittest test_campaign test_preflight | 15 checks on commitments and private directories | Review transport identity, validate integration and replay. No provider access |
-| 4 · Common agent and recovery | PARTIAL | 5a17260 | python3 -m unittest test_rollback test_checkpoint test_binding_faults test_runtime test_dispatch_faults test_recovery | 37 checks including valid prepared rollback and lost projection writes | Independent controller custody required against coordinated rollback. Exercise through agent |
-| 5 · Synthetic mission | PARTIAL | 90a7427 | python3 -m unittest test_archives test_archive_contract | 6 checks for narrow offline tables | Add independent control and injection evaluation. No external format guarantee |
+| 1 · Scoring | PASS | 9ef6812 9e7d633 | python3 -m unittest test_evaluator test_classification test_simulation test_offline_replay | 29 tests including 24 binary/control/replay combinations, submission order and missing pairs | Independent review fixed cross-submission aliases, direct binary rules and cost overflow. Audit integrated use |
+| 2 · Time and budgets | PARTIAL | 2cf2683 7a149de 9e7d633 50f2f09 | python3 -m unittest test_trial_clock test_spending | Reproduced 121 s verification timeout. Participant clock now stops before validation. Added cost cap | Check common resource receipts on cancellation. Linux enforcement unverified |
+| 3 · Freeze and provider | PASS | f4e53f0 d846802 baf29cc 5a98e0d 749916b e2b65f2 | python3 -m unittest test_campaign test_preflight test_snapshot test_freeze_review | 68 checks in the extended provider and campaign group. Rechecked after independent review | Fake envelope only. Server identity and host enforcement unverified |
+| 4 · Common agent and recovery | PARTIAL | 5a17260 539cf10 b9fa043 20aa460 | python3 -m unittest test_rollback test_checkpoint test_binding_faults test_runtime test_dispatch_faults test_recovery | 37 checks including valid prepared rollback and lost projection writes | Independent controller custody required against coordinated rollback. Review full agent traces |
+| 5 · Synthetic mission | PASS | 90a7427 b9099a5 ca7eac3 9c1d1e8 8f5eef3 c4a422b | .venv/bin/python -m unittest test_archives test_archive_contract test_acquisition test_mission_tools test_mission_check test_mission_review | 6 archive checks and 19 exposure and challenge tests after independent review | Generated FITS only. No external format guarantee |
 | 6 · Review and exports | PARTIAL | 808f0fc | python3 -m unittest -v and .venv/bin/python -m unittest -v | Baseline 239 tests in each interpreter. Standard skipped 10, environment skipped none | Repeat after integration and verify two clean exports |
 
 ## Engineering journal
+
+- 16:35 ART · Three native reviewers reproduced timing, aliased replay,
+  changed executable, excess context, rollback, resource rounding and mutable
+  input failures. Rechecked the fixes. Three independent reviews of the
+  integrated path are underway. A preliminary committed export is running.
+  `python3 -m unittest -v test_offline_campaign` passed four tests. The
+  standalone exercises also replayed both adverse seeds and 18 empty-scene
+  abstentions. A and B have the same editor and arithmetic operations as C.
+  The provider is a deterministic offline double. Its editing language is
+  bounded arithmetic, with no shell, model text or general Python execution.
+  Worker RSS, thread and worker CPU, input and channel bytes, fake tokens and
+  fake price units have separate counters. Host enforcement remains untested.
 
 - 16:18 ART · Baseline completed before edits. Three parallel engineering
   lanes cover evaluation and synthetic science, provider and freeze, and
