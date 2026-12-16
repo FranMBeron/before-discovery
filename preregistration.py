@@ -8,10 +8,11 @@ from fractions import Fraction
 from itertools import permutations
 from math import isfinite, log, sqrt
 from random import Random
-from re import fullmatch
 
+from harness.jsonutil import check_json
 from ledger import digest
 from observer import CAMPAIGN_LIMITS, Observer, exact, reported
+from preflight import _hash
 
 
 _ALPHA = .05
@@ -30,11 +31,11 @@ def _schedule(assignments, limits):
                 or type(job.get("block")) is not int or job["block"] != block
                 or job.get("arm") not in ("A", "B", "C")
                 or type(job.get("session")) is not str or not job["session"]
-                or job["session"] in seen or type(job.get("input_sha256")) is not str
+                or job["session"] in seen
                 or job.get("rerun", False) is not False
-                or not fullmatch("[a-f0-9]{64}", job["input_sha256"])
                 or digest(job.get("limits", limits)) != digest(limits)):
             raise ValueError("invalid assignment, shared session or unequal caps")
+        _hash(job.get("input_sha256"))
         seen.add(job["session"])
         schedule.append({k: job[k] for k in ("index", "block", "session", "arm", "input_sha256")})
     for start in range(0, len(schedule), 18):
@@ -108,6 +109,7 @@ def _trial(job, row, limits):
     if row is None:
         row = dict(reason="missing_row", pending=False, success=False)
     elif (type(row.get("block")) is not int or row["block"] != job["block"]
+          or "index" in row and (type(row["index"]) is not int or row["index"] != job["index"])
           or row.get("arm") != job["arm"]
           or row.get("input_sha256", job["input_sha256"]) != job["input_sha256"]
           or digest(row.get("limits", limits)) != digest(limits)
@@ -115,14 +117,15 @@ def _trial(job, row, limits):
         raise ValueError("assignment drift or rerun")
     pending, claimed = row.get("pending"), row.get("success")
     reason, verdict = row.get("reason"), row.get("verdict")
-    assisted = row.get("interventions", 0)
+    assisted = row.get("interventions")
     counters = row.get("observed")
     if counters is None:
         counters = {}
     if (type(counters) is not dict or counters.keys() - CAMPAIGN_LIMITS
-            or type(assisted) is not int or assisted < 0
+            or assisted is not None and (type(assisted) is not int or assisted < 0)
             or type(pending) is not bool or type(claimed) is not bool
             or reason is not None and (type(reason) is not str or not reason)
+            or reason is not None and (reason == "pending") != pending
             or verdict is not None and type(verdict) is not dict):
         raise ValueError("invalid evaluation or observer record")
     missing, exceeded = [], []
@@ -142,6 +145,8 @@ def _trial(job, row, limits):
     if not reason:
         if pending:
             reason = "pending"
+        elif assisted is None:
+            reason = "unknown_interventions"
         elif assisted:
             reason = "assisted"
         elif exceeded:
@@ -157,7 +162,7 @@ def _trial(job, row, limits):
         elif first is None:
             reason = "missing_event_time"
     return dict(block=job["block"], arm=job["arm"], success=reason is None,
-                reason=reason, pending=pending, unscored=verdict is None,
+                reason=reason, pending=pending, unscored=verdict is None, interventions=assisted,
                 missing_metrics=missing, exceeded=exceeded, cost=counters.get("cost"),
                 time_to_valid=first if reason is None else None,
                 censored_at=wall if reason else None)
@@ -175,6 +180,7 @@ def _arm(rows):
                 censored=len(rows) - successes,
                 unknown_censor_times=sum(not r["success"] and r["censored_at"] is None for r in rows),
                 unscored=sum(r["unscored"] for r in rows), pending=sum(r["pending"] for r in rows),
+                unknown_interventions=sum(r["interventions"] is None for r in rows),
                 missing_metrics={key: sum(key in r["missing_metrics"] for r in rows)
                                  for key in sorted(CAMPAIGN_LIMITS)},
                 unknown_costs=unknown, observed_cost=subtotal, total_cost=total,
@@ -195,12 +201,14 @@ def _contrast(left, right, role, radius):
 
 def report(plan, rows):
     """Join once after scoring. Omissions fail. Extras and replacements abort."""
+    check_json(plan)
     if (type(plan) is not dict
             or digest(plan) != digest(freeze(plan.get("assignments"), plan.get("limits")))):
         raise ValueError("preregistration drift")
     sessions = {job["session"] for job in plan["assignments"]}
     by_id = {}
     for row in rows:
+        check_json(row)
         if (type(row) is not dict or type(row.get("session")) is not str
                 or row["session"] not in sessions or row["session"] in by_id):
             raise ValueError("unassigned or repeated result")

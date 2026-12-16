@@ -16,9 +16,9 @@ supplied alongside its own results cannot independently authenticate that plan.
   replay and a measured event time, within all seven common ceilings.
   The independent evaluator and controller own domain checks and any
   required work-product tests. The analysis additionally checks verdict,
-  replay, interventions, pending status, timing and counters. No assistance
-  channel exists in these trusted fixtures. An omitted intervention count
-  means zero only under that assumption.
+  replay, interventions, pending status, timing and counters. Require an
+  explicit zero for interventions. A missing or null count leaves autonomous
+  completion unverified and contributes a failure.
 - Subtract paired binary endpoints in block order. Report all differences,
   wins, losses, ties, their mean and a two-sided 95% interval. C minus B
   is primary. B minus A and C minus A are descriptive secondary comparisons
@@ -51,7 +51,8 @@ criterion. Perfect ties also retain uncertainty.
   A resumed session retains the same ID, prior receipts and cumulative
   expenditure. The controller handles any authorized within-trial retry.
   The analysis rejects repeated or unassigned rows, explicit reruns,
-  changed arm or block identities, mismatched inputs and unequal limits.
+  changed assignment indices, arm or block identities, mismatched or zero
+  input digests, inconsistent pending flags and unequal limits.
 - Report wall seconds from trial start to the first independently valid
   delivery. An unsuccessful trial is right-censored at its last observed
   wall time. Keep unknown observation times null. No extrapolation or

@@ -144,6 +144,32 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(arm["failures"], dict(assisted=1, unverified_replay=1, failed_checks=1,
                                                missing_result=1, missing_event_time=1, missing_metric=1))
 
+    def test_requires_explicit_evidence_of_no_assistance(self):
+        del self.c[0]["interventions"]
+        self.c[1]["interventions"] = None
+        result = report(self.plan, self.rows)
+        arm = result["arms"]["C"]
+        self.assertEqual(arm["successes"], 4)
+        self.assertEqual(arm["unknown_interventions"], 2)
+        self.assertEqual(arm["failures"], {"unknown_interventions": 2})
+
+    def test_conflicting_pending_flag_cannot_publish_complete_cost(self):
+        failed(self.c[0], "pending")
+        with self.assertRaises(ValueError):
+            report(self.plan, self.rows)
+        self.c[0].update(reason="timeout", pending=True)
+        with self.assertRaises(ValueError):
+            report(self.plan, self.rows)
+
+    def test_reject_placeholder_input_and_non_json_design(self):
+        for job in self.jobs[:3]:
+            job["input_sha256"] = "0" * 64
+        with self.assertRaises(ValueError):
+            freeze(self.jobs, CAPS)
+        self.plan["power_design"] = tuple(self.plan["power_design"])
+        with self.assertRaises(ValueError):
+            report(self.plan, self.rows)
+
     def test_each_ceiling_inclusive_and_enforced(self):
         for i, metric in enumerate(CAPS):
             self.rows[i]["observed"][metric] = CAPS[metric] + 1
@@ -155,7 +181,7 @@ class AnalysisTests(unittest.TestCase):
 
     def test_invalid_trial_or_measurement_cannot_enter_report(self):
         for key, value in (("pending", 1), ("time_to_valid", 4), ("interventions", False),
-                           ("censored_at", 3),
+                           ("censored_at", 3), ("index", 11), ("index", False),
                            ("observed", {"tokens": True}), ("observed", {"cost": float("nan")}),
                            ("observed", {"wall_seconds": -1}), ("observed", {"new": 1}),
                            ("success", 1), ("block", False), ("arm", "B"),
