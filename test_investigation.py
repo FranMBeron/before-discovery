@@ -116,10 +116,12 @@ class InvestigationTests(unittest.TestCase):
         for start in range(-12, -12 + MAX_STEPS - 1):
             slot.samples.append(synthetic_fields.replay(
                 self.raw, dict(op="raw", start=start, stop=12, stride=1)))
+        slot.spec = dict(slot.spec, max_prompt_bytes=10000)
         before = deepcopy(slot.samples)
         view = slot._context(LIMITS)
         self.assertLessEqual(len(json.dumps(view, separators=(",", ":")).encode()),
                              slot.spec["max_prompt_bytes"])
+        self.assertTrue(0 < len(view["observations"]) < len(before))
         self.assertEqual(view["observations"], before[-len(view["observations"]):])
         self.assertEqual(slot.samples, before)
 

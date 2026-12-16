@@ -90,7 +90,15 @@ def _audit(path, pin, seed, faulted, deps):
             raise ValueError("investigation freeze, isolation or assignment mismatch")
         for job, journal, trial in zip(jobs, journals, trials):
             _check_trial(job, journal, trial, calls)
-        answers = {j.outcome["submission"]["value"] for j in journals if j.outcome["submission"]}
+        answers = {j.outcome["submission"]["value"] for j, row in zip(journals, trials)
+                   if row["success"]}
+        outstanding = {job["index"]: j.records[-1]["request"]["kind"]
+                       for job, j in zip(jobs, journals) if j.outcome["status"] == "pending"}
+        expected_claims = {i: "provider" for i in (4, 5, 6, 7, 10, 12)} if faulted else {}
+        if faulted:
+            expected_claims[11] = "coding"
+        if outstanding != expected_claims:
+            raise ValueError(f"unexpected unresolved claims {outstanding}")
     if calls != {f.name: f.read_text() for f in (path / "calls").iterdir()}:
         raise ValueError("claim audit does not match dispatch history")
     counts = Counter(t["reason"] for t in trials)
@@ -104,10 +112,7 @@ def _audit(path, pin, seed, faulted, deps):
             or any(c["assigned_pairs"] != 6 for c in stats["contrasts"].values())
             or any(summary["assigned"] != 6 for summary in stats["arms"].values())
             or [r["success"] for r in stats["trials"]] != [r["success"] for r in trials]):
-        faults = [(job["index"], journal.records[-1]["request"]["kind"],
-                   len(journal.records)) for job, journal in zip(jobs, journals)
-                  if journal.outcome["status"] == "pending"]
-        raise ValueError(f"assignment or fault mismatch {counts}, outstanding grants {faults}")
+        raise ValueError(f"assignment or fault mismatch {counts}")
     lengths = sorted({t["steps"] for t in trials if t["success"]})
     novel = sorted(answers - {None, -4, 0, 4})
     if seed in (101, 202) and (counts["failed_checks"] or not novel
