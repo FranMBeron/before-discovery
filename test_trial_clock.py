@@ -34,7 +34,7 @@ class TrialClockTests(unittest.TestCase):
         self.assertLess(obs["metrics"]["cpu_seconds"], 120)
         self.assertGreaterEqual(row["verification"]["wall_seconds"], 121)
         self.assertGreaterEqual(row["verification"]["cpu_seconds"], 126)
-        self.assertEqual(row["deadline"] - row["start"], 120)
+        self.assertEqual(row["deadline"], row["start"] + 120)
         self.assertEqual(row["terminal_cause"], "submitted")
 
     def test_participant_setup_is_charged_before_launch(self):

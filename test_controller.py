@@ -161,7 +161,13 @@ class ControllerTests(unittest.TestCase):
         def faulty(root, request, deadline):
             index = len(outputs)
             if index == 1:
-                deadline = time.monotonic()  # Kill and reap the real process.
+                # Expire during collection, after a real successful spawn.
+                collect = controller._collect
+                with patch("controller._collect",
+                           side_effect=lambda child, end, cancel: collect(child, time.monotonic(), cancel)):
+                    result = launch(root, request, deadline)
+                    outputs.append(result[1])
+                    return result
             if index == 2:
                 request = dict(request, input_sha256=digest("stale"))
             if index == 3:

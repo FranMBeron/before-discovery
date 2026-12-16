@@ -74,13 +74,16 @@ def _check_workspace(root, files, checkpoint=False):
     allowed = directories | staged.keys()
     if checkpoint:
         allowed.update((Path("scratch/state.json"), Path("scratch/state.json.ledger")))
-    if root.is_symlink() or {p.relative_to(root) for p in root.rglob("*")} != allowed:
+    if (root.is_symlink() or root.stat().st_mode & 0o7777 != 0o700
+            or {p.relative_to(root) for p in root.rglob("*")} != allowed):
         raise ValueError("unexpected workspace contents")
     for name in allowed:
         path = root / name
         if path.is_symlink() or (not path.is_dir() if name in directories
                                  else not path.is_file() or path.stat().st_nlink != 1):
             raise ValueError("invalid workspace entry")
+        if path.stat().st_uid != os.getuid() or (name in directories and path.stat().st_mode & 0o7777 != 0o700):
+            raise ValueError("shared workspace or invalid owner")
         if name in staged and (path.stat().st_mode & 0o7777 != 0o400
                                or path.stat().st_size != len(staged[name])
                                or path.read_bytes() != staged[name]):
@@ -153,6 +156,8 @@ def _launch(root, request, deadline, *, cancel=None):
             path.unlink()
             if cancel is not None and cancel():
                 raise _Cancelled
+            if time.monotonic() >= deadline:
+                raise _NotStarted
             process = subprocess.Popen(command, cwd=root, env=env, stdin=source,
                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                        close_fds=True, start_new_session=True)
@@ -288,6 +293,8 @@ def _trial(job, request, image, *, cancel=None):
                     _check_workspace(root, files, checkpoint=arm == "C")
                     candidate = _receipt(output, request_hash, request, root)
                     _check_calls(candidate["calls"], request, submitted[0] - start - setup)
+                    if arm == "C" and file_digest(root / "scratch/state.json") != candidate["state_sha256"]:
+                        raise ValueError("checkpoint changed on readback")
                     packet = candidate
     except (ValueError, RecursionError):
         status = "rejected"
@@ -487,8 +494,10 @@ def _verify_row(row, job, common):
     elif "cpu_seconds" in exceeded:
         if status != "budget_exhausted":
             raise ValueError("CPU overrun not recorded")
-    elif status == "budget_exhausted" and (observation["metrics"]["cpu_seconds"] is None
-                                          or observation["metrics"]["cpu_seconds"] < common["limits"]["cpu_seconds"]):
+    elif (status == "budget_exhausted"
+          and (dispatched or common["limits"]["tokens"] >= (4 if sky else 2) + int(job["harness"]))
+          and (observation["metrics"]["cpu_seconds"] is None
+               or observation["metrics"]["cpu_seconds"] < common["limits"]["cpu_seconds"])):
         raise ValueError("unsubstantiated budget exhaustion")
     elif status == "timeout" and not dispatched and row["wall_seconds"] < common["limits"]["wall_seconds"]:
         raise ValueError("unsubstantiated pre-launch timeout")
@@ -533,8 +542,12 @@ def _verify(snapshot, fixture):
         scores = {}
         sessions = set()
         states = set()
+        prior_end = 0
         for job, row in zip(jobs, rows):
             observation = _verify_row(row, job, common)
+            if row["start"] < prior_end:
+                raise ValueError("overlapping serial assignments")
+            prior_end = row["start"] + row["wall_seconds"] + row["verification"]["wall_seconds"]
             if row["session"] in sessions or row["session"] != digest([nonce, job["workspace"]]):
                 raise ValueError("session does not match assignment")
             sessions.add(row["session"])

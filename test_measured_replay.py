@@ -22,7 +22,12 @@ class MeasuredReplayTests(unittest.TestCase):
             if index == 0:
                 raise controller._NotStarted()
             if index == 1:
-                deadline = time.monotonic()
+                # Expire during collection, after a real successful spawn.
+                collect = controller._collect
+                with patch("controller._collect",
+                           side_effect=lambda child, end, cancel: collect(child, time.monotonic(), cancel)):
+                    result = launch(root, request, deadline)
+                    return result
             status, data, cpu = launch(root, request, deadline)
             if index == 2:
                 data = data[:-1]

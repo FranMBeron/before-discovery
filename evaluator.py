@@ -6,7 +6,7 @@ participant code nor establishes the provenance of controller inputs.
 """
 from copy import deepcopy
 from dataclasses import dataclass
-from math import sqrt
+from math import isfinite, sqrt
 from statistics import stdev
 
 from ledger import digest
@@ -26,6 +26,7 @@ class Rules:
             raise ValueError("expected a task and two integer labels")
 
         if (type(self.binary) is not bool
+                or self.task == "sky-pair.v1" and not self.binary
                 or self.binary and (self.control != 0 or self.expected not in (0, 1))):
             raise ValueError("expected a binary nominal label and negative control")
 
@@ -136,12 +137,19 @@ def score_submissions(rules, submissions, observation):
 def _score_checked(rules, submissions, observation):
     if type(submissions) is not list:
         raise ValueError("expected a list of submissions")
-    verdicts = []
     for entry in submissions:
         if type(entry) is not dict or entry.keys() != {"elapsed", "report", "replay"}:
             raise ValueError("unexpected submission fields")
         _check_time(entry["elapsed"], observation["metrics"]["wall_seconds"])
-        verdicts.append(_verdict(rules, **entry))
+    # Object identity catches accidental reuse across submissions. The
+    # controller must still ensure provenance for deserialized replay data.
+    reports = {id(entry["report"]) for entry in submissions}
+    verdicts = []
+    for entry in submissions:
+        row = _verdict(rules, **entry)
+        if row["replay_success"] and id(entry["replay"]) in reports:
+            row["replay_success"] = False
+        verdicts.append(row)
     verdicts.sort(key=lambda row: row["elapsed"])
     return {
         "task": rules.task, "rules_sha256": rules.sha256, "observation": deepcopy(observation),
@@ -208,8 +216,14 @@ def _arm_summary(rows):
     successes = sum(row["success"] for row in rows)
     costs = [row["observation"]["metrics"]["cost"] if row["observation"] else None
              for row in rows]
-    total = sum(costs) if None not in costs else None
     known = [cost for cost in costs if cost is not None]
+    try:
+        subtotal = sum(known) if known else None
+        if subtotal is not None and not isfinite(subtotal):
+            raise ValueError("non-finite aggregate cost")
+    except OverflowError as exc:
+        raise ValueError("aggregate cost exceeds numeric range") from exc
+    total = subtotal if len(known) == count else None
     return {
         "assigned": count, "successes": successes, "success_rate": successes / count,
         "missing_results": sum(row["observation"] is None for row in rows),
@@ -223,7 +237,7 @@ def _arm_summary(rows):
                          "memory_bytes", "data_bytes", "cost")
         },
         "missing_costs": count - len(known), "observed_costs": len(known),
-        "observed_cost": sum(known) if known else None,
+        "observed_cost": subtotal,
         "total_cost": total,
         "cost_per_assigned": total / count if total is not None else None,
         "cost_per_success": total / successes if successes and total is not None else None,
