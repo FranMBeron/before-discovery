@@ -207,7 +207,10 @@ class Runtime:
             summary, match = self._domain.assess(self._plan, result)
             ref = self._memory.observe(key, summary, result)
             self._memory.resolve(f"plan-{self._step}", match, [ref])
-            if match or self._plan["stop"] == "always":
+            # Mandatory intermediate measurements resolve their hypothesis
+            # without short-circuiting the rest of a bounded protocol.
+            stop = self._plan["stop"]
+            if stop == "always" or (stop == "match" and match):
                 self._result = result
                 self._status = "complete"
                 self._reason = "prediction matched" if match else "unconditional stop"

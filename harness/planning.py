@@ -30,7 +30,7 @@ def validate_proposal(raw: dict, registry: Registry, memory: Memory, remaining: 
     fields = {"name", "arguments", "refs", "prediction", "max_tokens", "stop"}
     if type(raw) is not dict or raw.keys() != fields:
         raise ValueError("invalid proposal fields")
-    if type(raw["stop"]) is not str or raw["stop"] not in ("match", "always"):
+    if type(raw["stop"]) is not str or raw["stop"] not in ("match", "always", "continue"):
         raise ValueError("unknown stopping rule")
     check_json(raw)
     cost = raw["max_tokens"]

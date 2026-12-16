@@ -85,6 +85,17 @@ class RuntimeTests(unittest.TestCase):
         self.assertIsNone(replay.reserve_next())
         self.assertEqual(replay.remaining, 4)
 
+    def test_mandatory_control_does_not_stop_on_match_or_bypass_step_limit(self):
+        for i in range(2):
+            work = self.plan_once(self.runtime, dict(self.plan, stop="continue"))
+            self.runtime.reconcile(work.action, 0, {"result": {"value": 7, "control": 0}})
+            self.runtime = self.resume()
+            self.assertEqual(self.runtime.steps, i + 1)
+            self.assertIsNone(self.runtime.result)
+            self.assertEqual(self.runtime.status, "ready" if i == 0 else "step_limit")
+        self.assertIsNone(self.runtime.reserve_next())
+        self.assertEqual(self.runtime.remaining, 8)
+
     def test_resume_binds_policy_and_caps_before_dispatch(self):
         with self.assertRaises(ValueError):
             Runtime(*self.args[:-1], Policy(3, 512, 4), resume=True)
