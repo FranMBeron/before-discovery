@@ -22,6 +22,15 @@ const CONTRASTS: [(&str, &str, &str, &str); 3] = [
 const ALPHA: f64 = 0.05;
 const MARGIN: f64 = 0.05;
 
+// Library callers can supply non-finite floats that the wire parser rejects.
+// Avoid the infallible Display conversion on untrusted commitments.
+fn checked_digest(value: &V) -> Result<String, String> {
+    use std::fmt::Write;
+    let mut bytes = String::new();
+    write!(&mut bytes, "{value}").map_err(|_| "invalid JSON in observer commitment")?;
+    Ok(crate::json::sha256(bytes.as_bytes()))
+}
+
 fn text(value: &V) -> Result<&str, String> {
     value.as_str().filter(|s| !s.is_empty()).ok_or_else(|| "expected nonempty string".into())
 }
@@ -58,6 +67,7 @@ pub fn schedule(seed: u32, adverse: bool, nonce: &str, scenes: &[V]) -> Result<V
         if hash(&truth["input_sha256"])? != input {
             return Err("hidden key belongs to another input".into());
         }
+        let truth_pin = checked_digest(truth)?;
         for arm in order.chars() {
             let i = jobs.len();
             let session = digest(&arr([nonce.into(), i.into()]));
@@ -65,7 +75,7 @@ pub fn schedule(seed: u32, adverse: bool, nonce: &str, scenes: &[V]) -> Result<V
             jobs.push(obj([
                 ("index", i.into()), ("block", block.into()), ("arm", arm.to_string().into()),
                 ("session", session.into()), ("tools", (arm != 'A').into()),
-                ("input_sha256", input.into()), ("truth_sha256", digest(truth).into()),
+                ("input_sha256", input.into()), ("truth_sha256", truth_pin.clone().into()),
                 ("scenario", fault.map_or(V::Null, |s| (*s).into())),
             ]));
         }
@@ -392,9 +402,9 @@ pub fn row(
             probes.push(sample["dx"].clone());
         }
     }
+    let evidence = checked_digest(&arr([arr(records.iter().cloned()), outcome.clone()]))?;
     let (reason, verdict) = assess(status, submission, observations, calibrated, score)?;
     let success = reason.is_null();
-    let evidence = digest(&arr([arr(records.iter().cloned()), outcome.clone()]));
     Ok(obj([
         ("success", success.into()), ("verdict", verdict), ("reason", reason),
         ("index", job["index"].clone()), ("block", job["block"].clone()),

@@ -22,6 +22,15 @@ fn jobs() -> Vec<V> {
     schedule(7, false, &"7".repeat(32), &scenes).unwrap()
 }
 
+fn empty_account() -> V {
+    obj([
+        ("claims", 0.into()), ("attempts", 0.into()), ("receipts", 0.into()),
+        ("total_tokens", 0.into()), ("total_cost", 0.into()), ("outstanding", V::Null),
+        ("observed_usage", obj(["input_tokens", "output_tokens", "cached_tokens", "reasoning_tokens"]
+            .map(|name| (name, 0.into())))),
+    ])
+}
+
 fn success(job: &V) -> V {
     let mut trial = job.clone();
     trial["observed"] = limits();
@@ -244,12 +253,7 @@ fn scorer_receives_identical_canonical_evidence_across_arms() {
         ("status", "submitted".into()), ("submission", answer.clone()),
         ("observed", obj([("tokens", 0.into()), ("cost", 0.into())])),
     ]);
-    let account = obj([
-        ("claims", 0.into()), ("attempts", 0.into()), ("receipts", 0.into()),
-        ("total_tokens", 0.into()), ("total_cost", 0.into()), ("outstanding", V::Null),
-        ("observed_usage", obj(["input_tokens", "output_tokens", "cached_tokens", "reasoning_tokens"]
-            .map(|name| (name, 0.into())))),
-    ]);
+    let account = empty_account();
     let private = obj([("hypotheses", arr([])), ("other", "private state".into())]);
     for job in &jobs[..3] {
         let c = job["arm"].as_str() == Some("C");
@@ -295,4 +299,26 @@ fn decimal_cost_ratios_round_once_after_division() {
     }
     let tiny = report(&plan, &rows).unwrap();
     assert_eq!(tiny["statistics"]["arms"]["B"]["cost_per_assigned"], V::Float(1e-23));
+}
+
+#[test]
+fn nonfinite_library_inputs_fail_before_hashing_or_scoring() {
+    let input = digest(&V::Int(3));
+    let scene = obj([
+        ("input_sha256", input.clone().into()),
+        ("truth", obj([("input_sha256", input.into()), ("injected_flux", V::Float(f64::NAN))])),
+    ]);
+    assert!(schedule(7, false, &"7".repeat(32), &vec![scene; 6]).is_err());
+
+    let jobs = jobs();
+    let account = empty_account();
+    let outcome = obj([
+        ("status", "stopped".into()),
+        ("observed", obj([("tokens", 0.into()), ("cost", 0.into()), ("cpu_seconds", V::Float(f64::INFINITY))])),
+    ]);
+    let view = Observation {
+        job: &jobs[0], history: &[], samples: &[], delivered: &V::Null,
+        outcome: &outcome, memory: &V::Null, records: &[], accounting: &account,
+    };
+    assert!(row(view, |_, _| panic!("unexpected scoring")).is_err());
 }
