@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import time
 
+from agent_audit import validate_output
 from controller import _check_workspace, _stage, _RUNTIME
 from dispatch_ledger import DispatchLedger, LimitError
 from ledger import digest, file_digest
@@ -237,6 +238,9 @@ class Trial:
         if self.outcome and status in ("ok", "abstention"):
             try:
                 checkpoint = self._validate_private()
+                validate_output(self.request, dict(records=self.book.records, checkpoint=checkpoint,
+                                                   terminal_cause=cause, generation=self.generation,
+                                                   status=status))
             except (ValueError, OSError, KeyError):
                 status, cause = "rejected", "invalid_boundary"
         recovered = DispatchLedger(*self.args, resume=True)

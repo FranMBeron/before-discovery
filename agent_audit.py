@@ -218,6 +218,18 @@ def _closeout(request, row, final):
     _check_readback(request, row["checkpoint"], records, final)
 
 
+def validate_output(request, row):
+    """Controller readback only. It has no truth label and cannot grant credit."""
+    records = row["records"]
+    final = records[-1]["receipt"]["result"]
+    try:
+        _closeout(request, row, final)
+        return verify_transcript(request, records, final)
+    except (KeyError, TypeError, IndexError, StopIteration, AttributeError,
+            ArithmeticError, RecursionError) as exc:
+        raise ValueError("incomplete submitted evidence") from exc
+
+
 def assess(request, row, expected, *, missing_replay=False):
     observation = observe(row, request["protocol_sha256"], request["limits"])
     submissions = []
@@ -234,8 +246,7 @@ def assess(request, row, expected, *, missing_replay=False):
                             math.fsum(r["receipt"]["seconds"] for r in records[:terminal_index+1]),
                             rel_tol=0, abs_tol=1e-9):
             raise ValueError("submission does not match action clock")
-        _closeout(request, row, final)
-        answer = verify_transcript(request, records, final)
+        answer = validate_output(request, row)
         if answer is not None:
             submissions.append(dict(elapsed=row["submission_seconds"], report=final["report"],
                                     replay=None if missing_replay else answer))

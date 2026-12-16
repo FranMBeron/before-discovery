@@ -151,3 +151,17 @@ class SlotReviewTests(unittest.TestCase):
             row = self.fixture.run_slot(self.job, self.probes, self.root)
         self.assertEqual(row["status"], "rejected")
         self.assertEqual(sum(r["receipt"]["usage"]["cost"] for r in row["records"]), 12)
+
+    def test_invalid_terminal_evidence_is_a_charged_failure(self):
+        grant = Channel.grant
+
+        def altered(channel, action, **options):
+            packet = grant(channel, action, **options)
+            if channel.intent.get("status") == "ok":
+                channel.intent["report"]["value"] ^= 1
+            return packet
+
+        with patch.object(Channel, "grant", altered):
+            row = self.fixture.run_slot(self.job, self.probes, self.root)
+        self.assertEqual(row["status"], "rejected")
+        self.assertEqual(sum(record["receipt"]["usage"]["cost"] for record in row["records"]), 12)
