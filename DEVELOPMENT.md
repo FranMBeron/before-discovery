@@ -6,14 +6,47 @@ and readiness assessments below are historical. No live path is authorized.
 
 | Gate | Status | Revision | Reproduce | Evidence | Residual risk and next step |
 |---|---|---|---|---|---|
-| 1 · Scoring | PASS | 9ef6812 9e7d633 | python3 -m unittest test_evaluator test_classification test_simulation test_offline_replay | 29 tests including 24 binary/control/replay combinations, submission order and missing pairs | Independent review fixed cross-submission aliases, direct binary rules and cost overflow. Audit integrated use |
-| 2 · Time and budgets | PARTIAL | 2cf2683 7a149de 9e7d633 50f2f09 | python3 -m unittest test_trial_clock test_spending | Reproduced 121 s verification timeout. Participant clock now stops before validation. Added cost cap | Check common resource receipts on cancellation. Linux enforcement unverified |
-| 3 · Freeze and provider | PASS | f4e53f0 d846802 baf29cc 5a98e0d 749916b e2b65f2 | python3 -m unittest test_campaign test_preflight test_snapshot test_freeze_review | 68 checks in the extended provider and campaign group. Rechecked after independent review | Fake envelope only. Server identity and host enforcement unverified |
-| 4 · Common agent and recovery | PARTIAL | 5a17260 539cf10 b9fa043 20aa460 | python3 -m unittest test_rollback test_checkpoint test_binding_faults test_runtime test_dispatch_faults test_recovery | 37 checks including valid prepared rollback and lost projection writes | Independent controller custody required against coordinated rollback. Review full agent traces |
-| 5 · Synthetic mission | PASS | 90a7427 b9099a5 ca7eac3 9c1d1e8 8f5eef3 c4a422b | .venv/bin/python -m unittest test_archives test_archive_contract test_acquisition test_mission_tools test_mission_check test_mission_review | 6 archive checks and 19 exposure and challenge tests after independent review | Generated FITS only. No external format guarantee |
-| 6 · Review and exports | PARTIAL | 808f0fc | python3 -m unittest -v and .venv/bin/python -m unittest -v | Baseline 239 tests in each interpreter. Standard skipped 10, environment skipped none | Repeat after integration and verify two clean exports |
+| 1 · Scoring | PASS | 9ef6812 9e7d633 db3b8cc | `python3 -m unittest test_evaluator test_classification test_simulation test_offline_replay` | 30 checks including 24 classification, control and replay combinations, temporal ordering and all missing slots | Retain earliest valid times, all submitted alarms, paired denominators and censoring in new domains |
+| 2 · Time and budgets | PASS | 2cf2683 7a149de 50f2f09 3300398 7aa2427 9369489 | `python3 -m unittest test_trial_clock test_spending test_agent_limits test_channel_review test_dispatch_ledger test_durable_review` | 36 checks including identical participant charges at 0 and 121 s verification, seven limits and process cleanup | Closing counters now agree across receipt failures. Verify Linux host limits separately before any future use |
+| 3 · Freeze and provider | PASS | f4e53f0 d846802 baf29cc 5a98e0d 749916b e2b65f2 4e35afb | `python3 -m unittest test_campaign test_snapshot test_preflight test_codex_runtime test_codex_transport test_transport_receipts test_transport_abort test_freeze_review test_claude_transport` | 69 checks including identity, settings, context, registry, cross-trial reuse and timeouts | Only synthetic evidence, invented dated revision and fake executables. Keep both adapters disabled |
+| 4 · Common agent and recovery | PASS | 5a17260 539cf10 20aa460 906115d 90eeaf2 229f094 c5b2976 | `python3 -m unittest test_agent_session test_agent_isolation_review test_agent_recovery_review test_coding_review test_offline_campaign test_rollback test_durable_integration` | 41 checks in this group. Reproduced and fixed five coordinated pre-seal changes. C follows either sign of the evidence | Keep durable heads and pins under independent custody. Coordinated replacement is outside the trust model |
+| 5 · Synthetic mission | PASS | 90a7427 b9099a5 ca7eac3 9c1d1e8 8f5eef3 c4a422b | `.venv/bin/python -m unittest test_archives test_archive_contract test_acquisition test_mission_tools test_mission_check test_mission_review` | 25 checks including 84 spatial controls, reversal, both four-day shifts, halves, centroid, exclusions, empty scenes and 20 pre-background injections | Generated ephemerides and FITS only. Any new product format needs separate validation |
+| 6 · Review and exports | PARTIAL | 808f0fc 234f9e1 4e35afb | `python3 -m unittest -v` and `.venv/bin/python -m unittest -v` | Baseline 239 tests in each interpreter. Standard skipped 10, environment skipped none. Interim 384 per interpreter | Repeat both suites and verify two clean final exports |
 
 ## Engineering journal
+
+- 17:02 ART · Both interruption matrices passed at c5b2976. Run
+  `python3 -B -S -c 'from stress_recovery import matrix; print(matrix(101), flush=True); print(matrix(202), flush=True)'`.
+  Each seed tested 80 worker interruptions across 16 operations, with
+  1,024 distinct dispatches and 2,336 receipt redeliveries. A prepared
+  operation ran once. Claimed or lost work remained pending. A recorded
+  result or settled charge recovered without redispatch. Every known
+  receipt was submitted twice more across ledger reopenings. No extra
+  charge or grant was accepted.
+
+- 17:01 ART · The accounting reviewer reran all seven recovery review tests and
+  six C receipt interruptions on both sides of publication. Measured CPU and
+  input and pipe bytes matched the totals through exit. The science reviewer
+  reran eleven tests including coordinated transcript edits. Four valid
+  sessions kept 12 synthetic price units each. Eight altered closing charges
+  failed. The freeze reviewer independently exercised 18 empty-scene sessions
+  with seed 301, two replays, no pending work and zero validated detections.
+  Earlier cross-reviews covered the evaluator and clock, campaign and provider,
+  acquisition and mission tools, private workspaces and recovery.
+
+- 16:59 ART · Review of recovery and accounting found missing CPU and traffic
+  when publication of a receipt failed before the independent head changed.
+  Also reproduced inconsistent costs on a changed closing record. Seven
+  failing subcases now pass at 9369489. A concurrent test run also exposed
+  a one-second fake CLI timing race. 4e35afb separates expiration before
+  output from the full one-second wait after both pipes close. Both suites
+  then passed 384 tests each with 31 optional skips only on standard Python.
+  The independent reviewer also found that a simultaneous context and
+  checkpoint change could pass isolated pre-seal assessment. The final
+  snapshot pin was unaffected. Reproduced five variants, then verified
+  c5b2976 with 21 passing tests across test_coding_review,
+  test_offline_campaign and test_agent_recovery_review. Rechecking with
+  the original reviewers and the two-seed interruption matrix.
 
 - 16:43 ART · The initial seed 101 export at 234f9e1 passed 347 tests per
   interpreter with 31 optional standard skips. It predates the next fixes.
