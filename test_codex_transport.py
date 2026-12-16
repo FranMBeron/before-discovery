@@ -144,6 +144,25 @@ sys.stdout.flush()
         self.fake(events(usage=dict(USAGE, output_tokens=30)))
         self.assertEqual(self.failure().usage["output_tokens"], 30)
 
+    def test_zero_totals_cannot_authorize_a_free_proposal(self):
+        for sent, received in ((0, 0), (11, 0), (0, 4)):
+            with self.subTest(sent=sent, received=received):
+                self.fake(events(usage=dict(input_tokens=sent, output_tokens=received)))
+                error = self.failure()
+                self.assertEqual(error.usage["input_tokens"], sent or None)
+                self.assertEqual(error.usage["output_tokens"], received or None)
+        self.fake(events(usage=dict(USAGE, cached_input_tokens=0, reasoning_output_tokens=0)))
+        self.assertEqual(self.transport().propose("", 15)[1], 15)
+
+    def test_blank_thread_and_item_ids_preserve_usage_on_failure(self):
+        for field in ("thread_id", "id"):
+            with self.subTest(field=field):
+                rows = events()
+                obj = rows[0] if field == "thread_id" else rows[2]["item"]
+                obj[field] = " \t\u2003"
+                self.fake(rows)
+                self.assertEqual(self.failure().usage["input_tokens"], 11)
+
     def test_rejects_malformed_and_nonconforming_answer_but_keeps_usage(self):
         for text in ('', '[]', '{}', '{"choice":"first","choice":"second"}',
                      '{"choice":"other"}', '{"choice":"first","x":1}',
@@ -193,6 +212,17 @@ sys.stdout.flush()
         self.assertEqual(error.usage["input_tokens"], 11)
         self.cli.unlink()
         self.failure()
+
+    def test_stderr_warning_on_zero_exit_blocks_reply_without_retaining_text(self):
+        self.fake(after="print('warning: fallback to example-secret', file=sys.stderr)")
+        error = self.failure()
+        self.assertNotIn("example-secret", repr(error))
+        self.assertNotIn("example-secret", repr(vars(error)))
+        self.assertEqual(error.usage, dict(input_tokens=11, output_tokens=4,
+                                           cached_tokens=5, reasoning_tokens=None))
+        self.assertEqual(len(self.trace.read_text().splitlines()), 1)
+        self.fake(after="sys.stderr.write(' \\n\\t')")
+        self.assertEqual(self.transport().propose("", 15)[1], 15)
 
     def test_total_output_bound_even_while_stdin_blocked(self):
         for channel in ("stdout", "stderr"):

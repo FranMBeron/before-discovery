@@ -105,6 +105,11 @@ def _usage(raw):
     if any(x is not None and (type(x) is not int or x < 0) for x in raw.values()):
         raise ValueError("invalid token count")
     usage = {name: raw.get(field) for field, name in _TOKENS.items()}
+    # A structured turn requires input and output. Treat impossible zero
+    # totals as unknown, retaining other measurements for reconciliation.
+    for name in ("input_tokens", "output_tokens"):
+        if usage[name] == 0:
+            usage[name] = None
     for subset, total in (("cached_tokens", "input_tokens"), ("reasoning_tokens", "output_tokens")):
         if None not in (usage[subset], usage[total]) and usage[subset] > usage[total]:
             raise ValueError("invalid token subset")
@@ -144,7 +149,7 @@ def _parse(output, matches, max_tokens):
     if usage["input_tokens"] + usage["output_tokens"] > max_tokens:
         raise CodexError("token allowance exceeded", observed, usage)
     try:
-        if type(rows[0]["thread_id"]) is not str or not rows[0]["thread_id"]:
+        if type(rows[0]["thread_id"]) is not str or not rows[0]["thread_id"].strip():
             raise ValueError("invalid thread")
         seen = set()
         for row in rows[2:-1]:
@@ -152,7 +157,7 @@ def _parse(output, matches, max_tokens):
             kind = "agent_message" if row is rows[-2] else "reasoning"
             if (type(item) is not dict or item.keys() != {"id", "type", "text"}
                     or item["type"] != kind or type(item["id"]) is not str
-                    or not item["id"] or item["id"] in seen or type(item["text"]) is not str):
+                    or not item["id"].strip() or item["id"] in seen or type(item["text"]) is not str):
                 raise ValueError("invalid agent message")
             seen.add(item["id"])
         proposal = _object(rows[-2]["item"]["text"])
@@ -175,6 +180,7 @@ def _check(deadline, cancel):
 def _exchange(proc, context, deadline, cancel, max_bytes):
     """Bound combined output even when stdin stalls or stderr floods."""
     output = bytearray()
+    diagnostic = False
     with selectors.DefaultSelector() as poll:
         for pipe in (proc.stdin, proc.stdout, proc.stderr):
             os.set_blocking(pipe.fileno(), False)
@@ -193,6 +199,11 @@ def _exchange(proc, context, deadline, cancel, max_bytes):
                 if not chunk:
                     poll.unregister(pipe)
                 max_bytes -= len(chunk)
+                if pipe is proc.stderr:
+                    # A warning may signal fallback. Keep only its presence
+                    # and drain stdout for any usable token measurements.
+                    diagnostic = diagnostic or bool(chunk.strip())
+                    del chunk
                 if max_bytes < 0:
                     raise CodexError("output limit exceeded")
                 if pipe is proc.stdout:
@@ -203,7 +214,7 @@ def _exchange(proc, context, deadline, cancel, max_bytes):
         except subprocess.TimeoutExpired:
             continue
     _check(deadline, cancel)
-    return bytes(output)
+    return bytes(output), diagnostic
 
 
 class CodexTransport:
@@ -261,8 +272,8 @@ class CodexTransport:
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                       stderr=subprocess.PIPE, bufsize=0) as proc:
                     try:
-                        output = _exchange(proc, context.encode("utf-8"), deadline,
-                                           self.cancel, self.max_bytes)
+                        output, diagnostic = _exchange(proc, context.encode("utf-8"), deadline,
+                                                       self.cancel, self.max_bytes)
                     finally:
                         # The leader may have exited while descendants hold pipes.
                         try:
@@ -272,6 +283,8 @@ class CodexTransport:
             reply = _parse(output, self.matches, max_tokens)
             if proc.returncode:
                 raise CodexError("CLI failed", reply.observed, reply.usage)
+            if diagnostic:
+                raise CodexError("unexpected CLI diagnostic", reply.observed, reply.usage)
             _check(deadline, self.cancel)
             return reply
         except (OSError, ValueError, TypeError, KeyError, RecursionError):
