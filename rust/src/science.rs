@@ -94,3 +94,43 @@ impl Scene {
         ]))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::policy::Route;
+
+    #[test]
+    fn reject_oversized_cancelled_and_expired_bridge_work() {
+        let key = Key { seed: 8, block: 0 };
+        let cancelled = AtomicBool::new(true);
+        let later = Instant::now() + Duration::from_secs(1);
+        assert_eq!(
+            key.invoke_until("generate", V::Null, &cancelled, later).unwrap_err(),
+            "fixture cancelled"
+        );
+        assert_eq!(
+            key.invoke_until("generate", V::Null, &AtomicBool::new(false), Instant::now()).unwrap_err(),
+            "fixture timeout"
+        );
+        assert_eq!(
+            key.invoke("score", "x".repeat(MAX_INPUT).into()).unwrap_err(),
+            "oversized science request"
+        );
+        assert!(Scene::generate(8, 6).is_err());
+    }
+
+    #[test]
+    fn independent_replay_rejects_wrong_route_and_changed_samples() {
+        let scene = Scene::generate(8, 3).unwrap();
+        let grid = |route| Action::Measure { route, start: -3, stop: 3, stride: 2 };
+        let stack = grid(Route::Stack);
+        let mut actual = scene.observe(
+            &stack, &AtomicBool::new(false), Instant::now() + Duration::from_secs(5),
+        ).unwrap();
+        assert_eq!(scene.replay(&stack, &actual).unwrap(), actual);
+        assert!(scene.replay(&grid(Route::Raw), &actual).is_err());
+        actual["samples"].as_array_mut().unwrap()[0]["count"] = 0.into();
+        assert!(scene.replay(&stack, &actual).is_err());
+    }
+}

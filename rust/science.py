@@ -1,12 +1,16 @@
 """One bounded request to the frozen synthetic field primitives, in isolated mode."""
 import hashlib
 import json
+import math
 from pathlib import Path
 import sys
 
 
-def invalid_number(token):
-    raise ValueError("invalid number")
+def finite_number(token):
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError("invalid number")
+    return value
 
 
 def unique(pairs):
@@ -53,7 +57,7 @@ def main():
     if len(wire) > 262144:
         raise ValueError("request too large")
     answer = handle(synthetic_fields, json.loads(wire.decode("utf-8"), object_pairs_hook=unique,
-                                                 parse_constant=invalid_number))
+                                                 parse_float=finite_number, parse_constant=finite_number))
     print(json.dumps(answer, allow_nan=False, sort_keys=True, separators=(",", ":")))
 
 

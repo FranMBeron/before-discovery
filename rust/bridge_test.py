@@ -176,9 +176,11 @@ class BridgeTests(unittest.TestCase):
         valid = encode(request())
         score = request("score", dict(measurements=[0], submission=dict(
             op="submit", value=None, refs=["a"*64])))
-        nonfinite = encode(score).replace(b"[0]", b"[NaN]")
+        for token in (b"NaN", b"Infinity", b"-Infinity", b"1e500", b"-1e500"):
+            with self.subTest(token=token):
+                self.rejected(encode(score).replace(b"[0]", b"[" + token + b"]"))
         for wire in (b"", b"\xff", valid[:-1], valid + b"{}", b'{"seed":101,' + valid[1:],
-                     valid.decode().encode("utf-16"), nonfinite, valid.ljust(262145)):
+                     valid.decode().encode("utf-16"), valid.ljust(262145)):
             with self.subTest(length=len(wire)):
                 self.rejected(wire)
         self.assertEqual(run(valid.ljust(262144)).returncode, 0)
