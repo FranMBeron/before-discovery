@@ -69,13 +69,12 @@ def _sample(frame, position, dx, dy, annulus):
 
 def mission_tools(inputs, expected_sha256):
     """Bind the same versioned operation and validated input to either B or C."""
-    import numpy as np
     verify_inputs(inputs, expected_sha256)
-    annulus = np.ones((9, 9), dtype=bool)
-    annulus[2:7, 2:7] = False
-    annulus.flags.writeable = False
 
     def stack(dx, dy, day_shift, reverse, half):
+        import numpy as np
+        annulus = np.ones((9, 9), dtype=bool)
+        annulus[2:7, 2:7] = False
         positions = _positions(inputs, reverse, day_shift)
         n = len(positions)
         bounds = (slice(None), slice(0, n//2), slice(n//2, n))[half]
