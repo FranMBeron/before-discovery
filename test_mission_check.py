@@ -124,6 +124,9 @@ class MissionCheckTests(unittest.TestCase):
         absent = self.evaluate(self.signal, None, True)
         self.assertIsNone(absent["replay_success"])
         self.assertFalse(absent["passed"])
+        self.assertIsNone(absent["classification"])
+        self.assertEqual(absent["reference_classification"], "TP")
+        self.assertIsNone(absent["false_positives"])
         for mutate in (lambda p: p.update(arm="B"), lambda p: p["halves"].reverse(),
                        lambda p: p["nominal"].update(centroid=[0., 0.]),
                        lambda p: p["wrong_time"].pop("plus4"),
@@ -135,6 +138,7 @@ class MissionCheckTests(unittest.TestCase):
             row = self.evaluate(self.signal, edited, True)
             self.assertFalse(row["passed"])
             self.assertIs(row["replay_success"], False)
+            self.assertIsNone(row["classification"])
             self.assertEqual(row["validated_detections"], 0)
 
     def test_exclusions_retained_when_no_controls_are_usable(self):

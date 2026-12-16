@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass
 from hashlib import sha256
 from io import BytesIO
 import math
+import re
 
 from archives import parse_coverage, parse_horizons, _time
 from ledger import digest
@@ -104,9 +105,76 @@ class Inputs:
         return digest(self.manifest)
 
 
+def _vector(value, n):
+    return (type(value) is tuple and len(value) == n
+            and all(type(v) is float and math.isfinite(v) for v in value))
+
+
+def _hash(value):
+    return type(value) is str and re.fullmatch("[a-f0-9]{64}", value) and int(value, 16)
+
+
+def _validate_frame(frame):
+    import numpy as np
+    if (type(frame) is not Exposure or type(frame.product) is not str
+            or not re.fullmatch("fake-[A-Za-z0-9_-]+", frame.product) or not _hash(frame.source_sha256)
+            or type(frame.quality) is not int or not 0 <= frame.quality < 2**32
+            or not _vector((frame.bjdref, frame.midpoint, frame.correction_days, frame.utc_jd,
+                            frame.seconds, frame.noise), 6)
+            or frame.bjdref != 2457000. or abs(frame.correction_days) > 0.01
+            or not 0 < frame.seconds <= 86400 or not 1e-6 <= frame.noise <= 1e6
+            or type(frame.shape) is not tuple or len(frame.shape) != 2
+            or any(type(v) is not int or v < 11 for v in frame.shape)
+            or type(frame.pixels) is not bytes or type(frame.mask) is not bytes
+            or len(frame.pixels) != 4*math.prod(frame.shape) or len(frame.mask) != math.prod(frame.shape)
+            or not np.all(np.isfinite(np.frombuffer(frame.pixels, "<f4")))
+            or np.frombuffer(frame.mask, "u1").max() > 1):
+        raise ValueError("invalid normalized exposure")
+    if (not _vector(frame.crval, 2) or not _vector(frame.crpix, 2) or not _vector(frame.cd, 4)
+            or not 0 <= frame.crval[0] < 360 or not -90 < frame.crval[1] < 90
+            or not all(1 <= p <= n for p, n in zip(frame.crpix, frame.shape[::-1]))
+            or any(abs(c) > 0.01 for c in frame.cd)
+            or any(not 0.001 <= s <= 0.01 for s in np.linalg.svd(
+                np.asarray(frame.cd).reshape(2, 2), compute_uv=False))):
+        raise ValueError("invalid normalized TAN projection")
+
+
 def verify_inputs(inputs, expected_sha256):
-    if type(inputs) is not Inputs or inputs.sha256 != expected_sha256:
+    # JSON hashing alone cannot distinguish mutable lists from tuples or
+    # bytearrays from bytes. Verify the entire immutable representation.
+    if (type(inputs) is not Inputs or type(inputs.query) is not Query
+            or not _hash(inputs.response_sha256) or not _hash(inputs.coverage_sha256)
+            or type(inputs.ccd) is not int or not 1 <= inputs.ccd <= 4
+            or any(type(v) is not str or not v.strip()
+                   for v in (inputs.solution, inputs.observer_solution))
+            or type(inputs.exposures) is not tuple or len(inputs.exposures) != inputs.query.exposures
+            or type(inputs.track) is not tuple or len(inputs.track) != inputs.query.count
+            or any(not _vector(p, 3) or not 0 <= p[1] < 360 or not -90 <= p[2] <= 90
+                   for p in inputs.track)):
+        raise ValueError("invalid normalized input structure")
+    q = inputs.query
+    if ((q.target, q.observer, q.frame, q.time_scale, q.calibration) !=
+            ("2026 ED138", "TESS (-95)", "ICRF", "UT", "FAKE-CAL-1")):
+        raise ValueError("invalid normalized query")
+    for frame in inputs.exposures:
+        _validate_frame(frame)
+    if not _hash(expected_sha256) or inputs.sha256 != expected_sha256:
         raise ValueError("input manifest differs from frozen commitment")
+    frames = inputs.exposures
+    with offline_coordinates():
+        from astropy.time import Time
+        from geometry import spacecraft_utc_jd
+        first = Time(_time(q.start), scale="utc").jd
+        utc = spacecraft_utc_jd([f.midpoint for f in frames], [f.correction_days for f in frames],
+                                frames[0].bjdref)
+    if (any(abs(p[0] - (first+i*q.step_minutes/1440)) > 1e-8 for i, p in enumerate(inputs.track))
+            or any(abs(t - f.utc_jd) > 1e-8 for t, f in zip(utc, frames))
+            or len({f.product for f in frames}) != len(frames)
+            or any((b.utc_jd-a.utc_jd)*86400 < (a.seconds+b.seconds)/2 - 0.001
+                   for a, b in zip(frames, frames[1:]))):
+        raise ValueError("inconsistent time grid or exposure identity")
+    if frames[0].utc_jd-4 < inputs.track[0][0] or frames[-1].utc_jd+4 > inputs.track[-1][0]:
+        raise ValueError("ephemeris does not cover time controls")
 
 
 def _number(header, key):
@@ -132,6 +200,14 @@ def _decode(raw, query, ccd):
                      BUNIT="adu", TIMESYS="TDB", TIMEREF="SOLARSYSTEM", TIMEUNIT="d",
                      TIMEPIXR=0.5, BJDREFI=2457000, BJDREFF=0.0, CTYPE1="RA---TAN",
                      CTYPE2="DEC--TAN", CUNIT1="deg", CUNIT2="deg")
+        structural = {"BITPIX", "NAXIS", "NAXIS1", "NAXIS2"}
+        primary = {"SIMPLE", "EXTEND", "PRODUCT", "READNOIS", "TIMECORR", "TSTART", "TSTOP",
+                   "TIME", "TIMEDEL", "EXPTIME", "QUALITY", "CRVAL1", "CRVAL2", "CRPIX1",
+                   "CRPIX2", "CD1_1", "CD1_2", "CD2_1", "CD2_2"}
+        mask_fields = {"XTENSION", "PCOUNT", "GCOUNT", "EXTNAME"}
+        if (set(header.keys()) != structural | primary | fixed.keys()
+                or set(hdus[1].header.keys()) != structural | mask_fields):
+            raise ValueError("unsupported or ambiguous FITS fields")
         if any(type(header[k]) is not type(v) or header[k] != v for k, v in fixed.items()):
             raise ValueError("unexpected FITS product, unit, time reference or WCS")
         pixels, mask = hdus[0].data, hdus[1].data
@@ -152,13 +228,6 @@ def _decode(raw, query, ccd):
         crval = tuple(_number(header, k) for k in ("CRVAL1", "CRVAL2"))
         crpix = tuple(_number(header, k) for k in ("CRPIX1", "CRPIX2"))
         cd = tuple(_number(header, k) for k in ("CD1_1", "CD1_2", "CD2_1", "CD2_2"))
-        if (not 0 <= crval[0] < 360 or not -90 < crval[1] < 90
-                or not all(1 <= p <= n for p, n in zip(crpix, pixels.shape[::-1]))
-                or any(not 0.001 <= s <= 0.01 for s in np.linalg.svd(
-                    np.asarray(cd).reshape(2, 2), compute_uv=False))
-                or any(k.startswith(("PC1_", "PC2_", "CDELT", "CROTA", "PV1_", "PV2_"))
-                       for k in header)):
-            raise ValueError("invalid or ambiguous TAN projection")
         return dict(product=product, source_sha256=sha256(raw).hexdigest(),
                     bjdref=header["BJDREFI"]+header["BJDREFF"], midpoint=mid,
                     correction_days=correction, seconds=seconds, quality=quality,
@@ -190,13 +259,9 @@ def freeze_inputs(query, table, coverage, products):
                                   [f["correction_days"] for f in decoded], decoded[0]["bjdref"])
         samples = packet["samples"]
         grid = Time([_time(s["epoch"]) for s in samples], scale="utc").jd
-    if (len({row["product"] for row in decoded}) != len(decoded)
-            or any((b-a) * 86400 < (f["seconds"] + g["seconds"]) / 2 - 0.001
-                   for a, b, f, g in zip(times, times[1:], decoded, decoded[1:]))):
-        raise ValueError("duplicate product, unordered or overlapping exposure")
-    if times[0] - 4 < grid[0] or times[-1] + 4 > grid[-1]:
-        raise ValueError("ephemeris does not cover time controls")
     track = tuple((float(t), row["ra_deg"], row["dec_deg"]) for t, row in zip(grid, samples))
     exposures = tuple(Exposure(utc_jd=float(t), **row) for t, row in zip(times, decoded))
-    return Inputs(query, digest(table), digest(coverage), packet["solution"],
-                  packet["observer_solution"], ccd, track, exposures)
+    result = Inputs(query, digest(table), digest(coverage), packet["solution"],
+                    packet["observer_solution"], ccd, track, exposures)
+    verify_inputs(result, result.sha256)
+    return result

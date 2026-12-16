@@ -67,6 +67,21 @@ class AcquisitionTests(unittest.TestCase):
                     self.assertEqual(tuple(WCS(header).wcs.cd.ravel()), frame.cd)
         self.assertTrue(any(e.quality != 0 for e in self.inputs.exposures))
 
+    def test_pinning_invalid_normalized_data_cannot_bypass_schema_checks(self):
+        from acquisition import verify_inputs
+        x = self.inputs
+        first, *rest = x.exposures
+        for patch in (dict(quality=False), dict(product=""), dict(noise=0.),
+                      dict(pixels=first.pixels[:-4]), dict(mask=b"\x02"*len(first.mask)),
+                      dict(cd=(0.,)*4), dict(shape=(1, 1)), dict(utc_jd=first.utc_jd+0.01)):
+            changed = replace(x, exposures=(replace(first, **patch), *rest))
+            with self.subTest(key=list(patch)), self.assertRaises(ValueError):
+                verify_inputs(changed, changed.sha256)
+        for track in ((), x.track[::-1], (x.track[0], *x.track[:-1])):
+            changed = replace(x, track=track)
+            with self.assertRaises(ValueError):
+                verify_inputs(changed, changed.sha256)
+
     def test_reject_drift_duplicate_missing_and_invalid_header_contract(self):
         from acquisition import freeze_inputs
         for field, value in (("SECTOR", 13), ("CAMERA", 2), ("CCD", 1), ("CALVER", "other"),

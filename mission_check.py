@@ -197,8 +197,11 @@ def evaluate(inputs, expected_sha256, submission, *, injected):
                   label=claim == injected)
     failures = [name for name, passed in checks.items() if not passed]
     return dict(passed=not failures, replay_success=replay, failures=failures,
-                classification=classification, validated_detections=int(not failures and injected),
-                false_positives=int(classification == "FP")+alarms, control_false_positives=alarms,
+                reference_classification=classification,
+                classification=classification if replay else None,
+                validated_detections=int(not failures and injected),
+                false_positives=int(classification == "FP")+alarms if replay and claim is not None else None,
+                control_false_positives=alarms if replay and checks["wrong_time_coverage"] and scatter else None,
                 nominal=nominal, halves=halves, wrong_time=wrong, offsets=offsets,
                 usable_offsets=len(usable), scatter=scatter, injections=injections,
                 median_recovery=recovery, centroid_error=error, centroid_limit=tolerance)
