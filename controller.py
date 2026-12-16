@@ -215,6 +215,7 @@ def _trial(job, request, image):
     worker_cpu = 0.0
     dispatched = False
     packet = {}
+    submitted = None
     try:
         with TemporaryDirectory() as temp:
             root = Path(temp).resolve()
@@ -232,6 +233,9 @@ def _trial(job, request, image):
                 worker_cpu = None
                 dispatched = True
                 status, output, worker_cpu = _launch(root, request, deadline)
+                # Seal the participant interval before controller-side validation,
+                # checkpoint reconstruction, workspace inspection and teardown.
+                submitted = time.monotonic(), time.thread_time()
                 if (type(worker_cpu) not in (int, float) or worker_cpu < 0
                         or worker_cpu > sys.float_info.max or not math.isfinite(worker_cpu)):
                     worker_cpu = None
@@ -245,8 +249,11 @@ def _trial(job, request, image):
         dispatched, worker_cpu, status = False, 0.0, "crash"
     except OSError:
         status = "crash"
-    elapsed = time.monotonic() - start
-    controller_cpu = time.thread_time() - cpu
+    end = time.monotonic(), time.thread_time()
+    cutoff = submitted or end
+    elapsed = cutoff[0] - start
+    controller_cpu = cutoff[1] - cpu
+    verification = dict(wall_seconds=end[0] - cutoff[0], cpu_seconds=end[1] - cutoff[1])
     total_cpu = None if worker_cpu is None else worker_cpu + controller_cpu
     if elapsed > limits["wall_seconds"]:
         status = "timeout"
@@ -256,6 +263,8 @@ def _trial(job, request, image):
         "workspace": job["workspace"], "block": job["block"], "arm": arm,
         "session": request["session"], "input_sha256": request["input_sha256"],
         "dispatched": dispatched, "request_sha256": digest(request),
+        "start": start, "deadline": deadline, "verification": verification,
+        "terminal_cause": "submitted" if status == "ok" else status,
         "receipt_sha256": digest([job["workspace"], packet]) if packet else None,
         "status": status, "wall_seconds": elapsed, "worker_cpu_seconds": worker_cpu,
         "controller_cpu_seconds": controller_cpu, "simulated_tokens": packet.get("simulated_tokens"),
@@ -366,6 +375,7 @@ def _verify_row(row, job, common):
     fields = {
             "workspace", "block", "arm", "session", "input_sha256", "request_sha256", "dispatched",
             "status", "wall_seconds", "worker_cpu_seconds", "controller_cpu_seconds",
+            "start", "deadline", "verification", "terminal_cause",
             "simulated_tokens", "report", "state_sha256", "receipt_sha256"}
     if sky:
         fields.add("measurements")
@@ -381,6 +391,13 @@ def _verify_row(row, job, common):
     dispatched = row["dispatched"]
     worker = row["worker_cpu_seconds"]
     status = row["status"]
+    verification = row["verification"]
+    if (not _seconds(row["start"]) or not _seconds(row["deadline"])
+            or row["deadline"] != row["start"] + common["limits"]["wall_seconds"]
+            or row["terminal_cause"] != ("submitted" if status == "ok" else status)
+            or type(verification) is not dict or verification.keys() != {"wall_seconds", "cpu_seconds"}
+            or not all(_seconds(v) for v in verification.values())):
+        raise ValueError("inconsistent clock or terminal cause")
     if (type(dispatched) is not bool or not _seconds(row["controller_cpu_seconds"])
             or not _seconds(row["wall_seconds"]) or row["wall_seconds"] == 0
             or (worker is not None and not _seconds(worker))
