@@ -17,7 +17,7 @@ from preflight import _fields, _identifier
 
 TOKENS = 15
 COST = 2
-_FAULTS = (None, "alias", "fallback", "unknown", "malformed", "session", "action", "partial", "crash")
+_FAULTS = (None, "alias", "fallback", "unknown", "malformed", "session", "action", "partial", "crash", "busy")
 _USAGE = dict(input_tokens=11, output_tokens=4, cached_tokens=5, reasoning_tokens=1)
 
 
@@ -47,6 +47,9 @@ start.update(model=argv[argv.index("--model") + 1],
 fault = fixture["fault"]
 if fault == "crash":
     os._exit(73)
+elif fault == "busy":
+    # The turn completed and was billed, but produced no actionable plan.
+    rows[2]["item"]["text"] = '{"op":"retry","value":0}'
 elif fault == "alias":
     start["model"] = "gpt-6.3-astra"
 elif fault == "fallback":
@@ -170,6 +173,7 @@ def plan(action_id, session, context, decision, fault=None, cancel=None):
         except CodexError as exc:
             raise ValueError(str(exc)) from exc
     return dict(decision=reply.proposal, session=session, action_id=action_id,
+                status="transient" if reply.proposal["op"] == "retry" else "ok",
                 transport=reply.receipt, tokens=reply.tokens, cost=COST,
                 bytes=len(prompt.encode()) + cli.output_size)
 
@@ -178,12 +182,13 @@ def validate(receipt, action_id, session, context):
     """Check scope, measurement and proposal offline after checking external custody."""
     prompt = _prompt(action_id, session, context)
     check_json(receipt)
-    _fields(receipt, {"decision", "session", "action_id", "transport", "tokens", "cost", "bytes"})
+    _fields(receipt, {"decision", "session", "action_id", "transport", "tokens", "cost", "bytes", "status"})
     transport, decision = receipt["transport"], receipt["decision"]
     cli = CodexTransport("/disabled", **_pins(action_id, session))
     cli.verify(transport, digest(transport), prompt, TOKENS, decision)
     wire = _wire(action_id, session, decision, transport["observed"])
     expected = dict(decision=decision, session=session, action_id=action_id,
+                    status="transient" if decision["op"] == "retry" else "ok",
                     transport=dict(transport, usage=_USAGE), tokens=TOKENS,
                     cost=COST, bytes=len(prompt.encode()) + len(wire))
     if digest(receipt) != digest(expected):

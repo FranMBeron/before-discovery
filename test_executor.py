@@ -129,3 +129,91 @@ class TrialTests(unittest.TestCase):
         self.assertFalse(calibrated(rows))
         rows.append(rows[1])
         self.assertFalse(calibrated(rows))
+
+    def test_transient_receipt_retries_original_context_once(self):
+        with patch.object(policy, "scripted", side_effect=[
+                dict(op="retry", value=0), dict(op="abstain", value=0)]):
+            self.run_slot()
+        self.reopen("abstained")
+        first, second = self.journal.records[1:]
+        self.assertEqual(first["receipt"]["result"]["status"], "transient")
+        self.assertEqual(first["request"]["action"], second["request"]["retry_of"])
+        self.assertEqual(first["request"]["payload"], second["request"]["payload"])
+        self.assertEqual(self.journal.outcome["observed"]["tokens"], 30)
+        self.assertEqual(self.journal.outcome["observed"]["cost"], 4)
+
+    def test_second_transient_closes_without_a_third_charge(self):
+        with patch.object(policy, "scripted", return_value=dict(op="retry", value=0)):
+            self.run_slot()
+        self.reopen("rejected")
+        self.assertEqual(self.journal.outcome["observed"]["cost"], 4)
+
+
+@unittest.skipUnless(importlib.util.find_spec("astropy"), "optional generated FITS")
+class ExecutorTests(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name) / "campaign"
+        self.pin = prepare(self.root, 101, adverse=True)
+        self.manifest = json.loads((self.root / "manifest.json").read_text())
+
+    def test_requires_fresh_directory_external_pin_and_complete_authorities(self):
+        self.assertEqual(len(self.manifest["assignments"]), 18)
+        with self.assertRaises(FileExistsError):
+            prepare(self.root, 101)
+        with self.assertRaises(ValueError):
+            execute(self.root, digest("wrong"))
+        with self.assertRaises(ValueError):
+            execute(self.root, self.pin, mode="verify")
+        job = self.manifest["assignments"][-1]
+        (self.root / "records" / job["session"]).unlink()
+        with self.assertRaises((ValueError, OSError)):
+            execute(self.root, self.pin)
+        self.assertEqual(list((self.root / "private").iterdir()), [])
+
+    def test_refuses_drift_and_premature_report(self):
+        self.manifest["provider"]["settings"]["tier"] = "flex"
+        with patch("executor_provider.identity", return_value=self.manifest["provider"]):
+            with self.assertRaises(ValueError):
+                execute(self.root, self.pin)
+        (self.root / "report.json").write_text("{}")
+        with self.assertRaises(ValueError):
+            execute(self.root, self.pin)
+        self.assertEqual(list((self.root / "private").iterdir()), [])
+
+    def test_first_matched_block_and_cancelled_remainder(self):
+        cancel = Event()
+        claims = set()
+
+        def inspect(stage, job, request):
+            if stage == "claimed":
+                self.assertNotIn(request["action"], claims)
+                claims.add(request["action"])
+            if stage == "prepared" and job["index"] == 3:
+                cancel.set()
+
+        result = execute(self.root, self.pin, checkpoint=inspect, cancel=cancel)
+        report = result["report"]
+        self.assertEqual(len(claims), 66)
+        self.assertEqual([r["reason"] for r in report["trials"]], [None]*3 + ["cancelled"]*15)
+        self.assertEqual([r["observed"]["cost"] for r in report["trials"][:3]], [22]*3)
+        self.assertEqual([r["tests"] for r in report["trials"][:3]], [[False, True]]*3)
+        with _open(self.root, self.pin, Dependencies()) as (manifest, _, journals):
+            for job, journal in zip(manifest["assignments"][:3], journals):
+                rows = journal.records
+                calls = [r for r in rows if r["request"]["kind"] in ("provider", "retry")]
+                self.assertEqual(calls[1]["receipt"]["result"]["status"], "transient")
+                self.assertEqual(calls[1]["request"]["payload"], calls[2]["request"]["payload"])
+                self.assertEqual(journal.outcome["runtime"] is None, job["arm"] != "C")
+                context = calls[-1]["request"]["payload"]
+                self.assertEqual("memory" in context, job["arm"] == "C")
+                self.assertEqual("stack" in context["operations"], job["arm"] != "A")
+                self.assertNotIn("truth", json.dumps(context))
+        with patch("subprocess.Popen", side_effect=AssertionError), \
+                patch("executor_mission.observe", side_effect=AssertionError):
+            for mode in ("resume", "verify"):
+                self.assertEqual(execute(self.root, self.pin, mode=mode)["report"], report)
+        (self.root / "report.json").write_text("{}")
+        with self.assertRaises(ValueError):
+            execute(self.root, self.pin, mode="verify")

@@ -38,14 +38,12 @@ def scripted(context, choose, scenario):
     """Disposable CLI script builder. Receives only the current participant view."""
     if scenario == "abstain" and context["turn"] == 2:
         return dict(op="abstain", value=0)
-    if scenario == "retry" and context["turn"] == 1:
-        return dict(op="retry", value=0)
     if "memory" in context:
         evidence = [json.loads(row["summary"]) for row in observations(context["memory"])]
         evidence.reverse()
     else:
         evidence = context["history"]
-    done = [row for row in evidence if row["op"] != "retry"]
+    done = evidence
     route = "stack" if "stack" in context["operations"] else "raw"
     first = [("continue", 0), ("edit", 0), ("read", 0), ("test", 0)]
     if len(done) < len(first):

@@ -31,6 +31,7 @@ class Slot:
         self.history, self.samples, self.charges = [], [], []
         self.status = self.decision = self.edit = self.submission = None
         self.ready = False
+        self.retry = None
         self.scenario = job["scenario"]
         self.session = job["session"]
         self.harness = (policy.Harness(scratch / "c", self.session, protocol,
@@ -56,7 +57,8 @@ class Slot:
         if planning:
             spec = self.deps.provider.identity()
             hold.update(tokens=spec["tokens"], cost=spec["cost"], data_bytes=65536)
-            if self.harness and self.harness.runtime.remaining < self.harness.runtime.planning_tokens:
+            if (self.harness and not self.retry
+                    and self.harness.runtime.remaining < self.harness.runtime.planning_tokens):
                 raise Denied("C cannot reserve another turn")
         else:
             hold.update(tokens=0, cost=0, data_bytes=len(self.raw) + 65536)
@@ -66,9 +68,10 @@ class Slot:
             raise Denied(str(exc)) from exc
         if not self.ready:
             kind, payload = "setup", {"input_sha256": self.job["input_sha256"]}
+        elif self.retry:
+            kind, payload = "retry", self.retry["payload"]
         elif planning:
-            retry = self.history and self.history[-1]["op"] == "retry"
-            kind, payload = ("retry" if retry else "provider"), self._context()
+            kind, payload = "provider", self._context()
         else:
             if self.harness:
                 self.harness.authorize(self.decision)
@@ -76,7 +79,8 @@ class Slot:
             kind = "coding" if op in CODING else "tool" if op in MEASURE else "control"
             payload = self.decision.copy()
         action = digest([self.protocol, self.session, len(self.charges), kind, payload])
-        return dict(action=action, kind=kind, payload=payload, hold=hold)
+        return dict(action=action, kind=kind, payload=payload, hold=hold,
+                    retry_of=self.retry["action"] if self.retry else None)
 
     def invoke(self, request, cancel):
         kind, payload = request["kind"], request["payload"]
@@ -86,6 +90,8 @@ class Slot:
         if kind in PLANNING:
             decision = policy.scripted(payload, self.deps.mission.choose, self.scenario)
             fault = self.scenario if self.scenario in INVALID and len(self.history) == 1 else None
+            if self.scenario == "retry" and len(self.history) == 1 and kind == "provider":
+                fault = "busy"
             return self.deps.provider.plan(request["action"], self.session, deepcopy(payload),
                                            decision, fault=fault, cancel=cancel)
         if kind == "coding":
@@ -114,18 +120,25 @@ class Slot:
         elif kind in PLANNING:
             self.deps.provider.validate(result, request["action"], self.session, payload)
             decision = result["decision"]
+            tokens = result["tokens"] + (self.retry["tokens"] if self.retry else 0)
             try:
                 policy.validate(decision, self.job["tools"])
+                if self.retry and result["status"] == "transient":
+                    raise ValueError("retry exhausted")
             except ValueError:
                 if self.harness:
-                    self.harness.reject(decision, result["tokens"])
+                    self.harness.reject(decision, tokens)
                 self.status = "rejected"
             else:
-                if self.harness:
-                    self.harness.propose(decision, result["tokens"])
-                if decision["op"] == "abstain":
-                    self.status = "abstained"
-                self.decision = decision
+                if result["status"] == "transient":
+                    self.retry = dict(action=request["action"], payload=payload, tokens=tokens)
+                else:
+                    if self.harness:
+                        self.harness.propose(decision, tokens)
+                    if decision["op"] == "abstain":
+                        self.status = "abstained"
+                    self.decision = decision
+                    self.retry = None
         else:
             op = payload["op"]
             if kind == "coding":
