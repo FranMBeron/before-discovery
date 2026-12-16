@@ -14,8 +14,10 @@ steps in runs/CHECKPOINT.md. MISSION.md is a deferred server case study.
   run a scientific search, start a live benchmark, call a nested model, rent hardware,
   publish or push. The user will initiate research separately on the server.
 - T3 uses GPT-6.3 Astra for engineering. A development conversation is never a trial.
-  Preserve the replaceable provider interface. OpenAI is the only live adapter.
-  Tests must work without an account, GPU or network.
+  Preserve the replaceable provider interface. Keep the Codex and Claude Code
+  planner adapters disabled and test them only with disposable fake CLIs.
+  Never substitute Claude for GPT-6.3 Astra in this A/B/C protocol, even on
+  failure. Tests must work without an account, GPU or network.
 - Keep changes local on the harness branch. Preserve earlier science primitives,
   the synthetic demo and its offline replay. Do not change system settings.
   Use English in the repository. Report to Fran in Spanish.

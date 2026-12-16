@@ -12,6 +12,23 @@ Base `83e7ee2` with `7fed475` criteria. Local work only. Final integration from 
 | 5 | PASS | 12:51:05 | 9c810c1 b68bf6f 3a21e46 5164066 fd9190e dae524d 26f5005 fc5eeda 3f4b91e | test_measured_faults test_measured_replay test_measured_sky test_controller test_controller_faults test_controller_boundary | 31 pass including cross-slot mutations, partial output and rehashed C state | Shared OS user. Require external isolation and hard caps before any future campaign |
 | 6 | PASS | 12:54:54 | 3f4b91e | python3 -B -S verify_offline.py --science --seed 101 and repeat with --seed 202 | Two identical 72-source manifests. Each ran 230 tests twice, 10 standard skips and zero guarded skips. Three independent reviewers completed | Offline acceptance only. Repeat both exports after Python changes. No launch authorized |
 
+## Follow-up · optional Claude Code planner
+
+After the seven gates above, `46d91a6` extracted the shared CLI boundary
+and `a38b644` added the [Claude planner](ARCHITECTURE.md#planner-adapters).
+The 27 original Codex boundary tests and nine new Claude tests passed.
+The latter include a claimed C action, a synthetic tool and replay, plus a
+restart with missing cache counts and the full reservation still pending.
+
+Repeated both guarded exports below at `a38b644`. Each discovered 239 tests,
+skipped ten optional checks in the standard pass and passed all 239 with
+the scientific dependencies. Preview, demo replay and both synthetic process
+checks passed for seeds 101 and 202. Both 75-source manifests had SHA-256
+`2fbe25778b7e7ac61912e03f22b6b93d24c94bd9cb67776600de3c873a03d169`.
+Only fake planners received prompts. Live Claude authentication, actual
+receipts, isolation and spending limits remain unverified. The original
+A/B/C configuration and its server launch restrictions are unchanged.
+
 ## Reproduce this block
 
 The table's module lists are arguments to `python3 -B -S -m unittest -v`.

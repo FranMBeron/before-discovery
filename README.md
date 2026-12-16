@@ -21,6 +21,10 @@ The [A/B/C protocol](PROTOCOL.md) defines fair comparisons, isolation and costs.
 Preview the assignment plan with `python3 -m benchmark`. This is an offline
 configuration check. It runs no models or scientific workloads.
 
+The harness has optional [Codex and Claude Code planners](ARCHITECTURE.md#planner-adapters).
+Both are disabled by default. Test their integration offline with
+`python3 -B -S -m unittest test_codex_runtime test_claude_transport`.
+
 ## Try the synthetic example
 
 Python 3.9+ and the standard library are enough. Run from the repository root.
