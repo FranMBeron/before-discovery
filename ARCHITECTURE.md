@@ -59,6 +59,19 @@ Only C can use an internal scheduler to allocate its allowance across steps.
 - **Domain** · `archives.py` and `geometry.py` are optional astronomy primitives.
   Keep target-specific logic outside both the controller and C policy.
 
-Next gates are a tested C state machine, an instrumented offline integration test,
+## Engineering checkpoint
+
+The plan preview covers all six orders of A/B/C. The C-only module
+`harness/budget.py` reserves and reconciles tokens for a single writer in memory.
+Only a fresh reservation authorizes dispatch. Unknown usage stays reserved.
+An overrun or invalid receipt must halt dispatch for reconciliation. This module
+does not meter actual provider use or survive a restart.
+
+The next increment is durable recovery. Bind the trial, protocol digest, input
+digest and action parameters to the checkpoint. Test a crash after reservation,
+a repeated receipt, changed inputs and a mismatched trial. A restart must never
+authorize duplicate work or silently restore spent tokens.
+
+Later gates are a tested C state machine, an instrumented offline integration test,
 an isolation audit and a frozen server protocol. The server runner and scientific
 evaluation remain deferred. Local development has no transition to a live run.
