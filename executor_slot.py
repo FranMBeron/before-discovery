@@ -273,7 +273,9 @@ def supervise(slot, journal, start, verify, cancel, checkpoint):
         try:
             if deadline.is_set():
                 return seal("pending")
-            result = slot.invoke(request, deadline)
+            # Keep grants and replies detached from mutable references held
+            # by a dependency, including observers of its returned objects.
+            result = deepcopy(slot.invoke(deepcopy(request), deadline))
         except (ValueError, OSError):
             # No trusted receipt. The amount spent cannot be inferred.
             return seal("pending")

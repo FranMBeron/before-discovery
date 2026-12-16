@@ -126,6 +126,32 @@ class InvestigationTests(unittest.TestCase):
         with patch("subprocess.Popen", side_effect=AssertionError):
             drive(*args, verify=True)
 
+    def test_retained_reply_cannot_change_the_next_grant(self):
+        retained = []
+
+        class Recorder(transport.Fixture):
+            def turn(self, *args, **kwargs):
+                receipt = super().turn(*args, **kwargs)
+                retained.append(receipt)
+                return receipt
+
+        for phase in ("returned", "recorded", "settled"):
+            job = dict(self.job, arm="A", tools=False, scenario="abstain")
+            journal = Journal(self.root / phase, job, create=True)
+
+            def change_original(stage, _, request):
+                if stage == phase and request["kind"] == "provider":
+                    decision = retained[-1]["decision"]
+                    decision.clear()
+                    decision.update(op="stack", start=0, stop=1, stride=1)
+
+            args = (Dependencies(provider=Recorder()), self.protocol, job, self.raw,
+                    LIMITS, self.root / (phase + "-home"), journal)
+            with patch.object(synthetic_fields, "observe", side_effect=AssertionError("A got stack")):
+                drive(*args, checkpoint=change_original)
+                self.assertEqual(journal.outcome["status"], "abstained")
+                drive(*args, verify=True)
+
     def test_changed_strategy_after_freeze_never_dispatches(self):
         deps = Dependencies(provider=transport.Fixture("partition"))
         pin = transport.Fixture("survey").identity()
