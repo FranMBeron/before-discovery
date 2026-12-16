@@ -341,6 +341,11 @@ impl<'a> Slot<'a> {
             (controls.checkpoint)("settled", index, kind);
             if cancelled() { self.status = Some("cancelled".into()); }
         }
+        // A checkpoint observer may have run after the last write. Keep its
+        // effects outside the authority of the sealed outcome.
+        if self.ready && !self.budget.pending() {
+            self.private.verify(&self.history, None)?;
+        }
         let outcome = self.outcome(&clock.overhead()?)?;
         fresh(journal.seal(&outcome)?)
     }

@@ -90,7 +90,7 @@ fn freeze(seed: u32, adverse: bool, strategy: &str, nonce: &str, channel: &V) ->
     Ok((manifest, scenes))
 }
 
-fn journals(root: &Path, manifest: &V, pin: &str, create: bool) -> Result<(Vec<Journal>, Journal)> {
+fn open_journals(root: &Path, manifest: &V, pin: &str, create: bool) -> Result<(Vec<Journal>, Journal)> {
     let open = if create { Journal::create } else { Journal::open };
     let mut slots = Vec::new();
     for job in manifest["assignments"].as_array().ok_or("missing assignments")? {
@@ -118,7 +118,7 @@ pub fn prepare_with(root: &Path, seed: u32, adverse: bool, strategy: &str,
     workspace::create(root)?;
     let _guard = journal::lock(root)?;
     workspace::create(&root.join("private"))?;
-    journals(root, &manifest, &pin, true)?;
+    open_journals(root, &manifest, &pin, true)?;
     journal::atomic_write(&root.join("manifest.json"), &manifest)?;
     let parent = root.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     File::open(parent).and_then(|f| f.sync_all()).map_err(|e| e.to_string())?;
@@ -161,7 +161,7 @@ pub fn execute(root: &Path, pin: &str, mode: Mode, controls: &Controls<'_>) -> R
         stored["nonce"].as_str().ok_or("bad nonce")?, &controls.channel,
     )?;
     if digest(&manifest) != pin { return Err("frozen implementation or plan drift".into()); }
-    let (mut journals, mut publication) = journals(root, &manifest, pin, false)?;
+    let (mut journals, mut publication) = open_journals(root, &manifest, pin, false)?;
     let jobs = manifest["assignments"].as_array().ok_or("missing jobs")?;
     let parent = root.join("private");
     check_allocations(&parent, jobs, &journals)?;
@@ -190,6 +190,31 @@ pub fn execute(root: &Path, pin: &str, mode: Mode, controls: &Controls<'_>) -> R
         let mut slot = Slot::new(job, &scenes[block], &manifest["provider"], pin, &parent)?;
         slot.drive(journal, controls)?;
         slots.push(slot);
+    }
+    if !sealed {
+        // Reopen from durable authority after all checkpoint callbacks, even
+        // those in later trials. No mutable projection can authorize a score.
+        if digest(&journal::read(&root.join("manifest.json"))?) != pin {
+            return Err("manifest changed during dispatch".into());
+        }
+        let (checked, witness) = open_journals(root, &manifest, pin, false)?;
+        if witness.outcome().is_some() || !witness.records().is_empty()
+            || target.try_exists().map_err(|e| e.to_string())?
+            || checked.iter().any(|j| j.outcome().is_none())
+        {
+            return Err("incomplete or premature publication".into());
+        }
+        check_allocations(&parent, jobs, &checked)?;
+        journals = checked;
+        slots.clear();
+        let mut replay = Controls::new(controls.cancel);
+        replay.deny_dispatch = true;
+        for (job, journal) in jobs.iter().zip(&mut journals) {
+            let block = job["block"].as_u64().ok_or("bad block")? as usize;
+            let mut slot = Slot::new(job, &scenes[block], &manifest["provider"], pin, &parent)?;
+            slot.drive(journal, &replay)?;
+            slots.push(slot);
+        }
     }
     let rows = slots.iter().zip(&journals)
         .map(|(slot, journal)| slot.row(journal)).collect::<Result<Vec<_>>>()?;

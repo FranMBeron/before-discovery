@@ -140,3 +140,24 @@ fn cancellation_after_last_settlement_cannot_count_as_success() {
     }
     assert_eq!(channel.calls.get(), calls);
 }
+
+#[test]
+fn contamination_in_final_checkpoint_prevents_publication() {
+    let dir = Scratch::new();
+    let cancel = AtomicBool::new(false);
+    let channel = TestChannel { cwd: &dir.0, calls: Cell::new(0) };
+    let root = dir.root();
+    let contaminate = |stage: &str, index: usize, kind: &str| {
+        if stage == "settled" && index == 0 && kind == "control" {
+            let manifest = document(&root.join("manifest.json"));
+            let session = manifest["assignments"][0]["session"].as_str().unwrap();
+            fs::write(root.join("private").join(session).join("scratch/foreign"), b"x").unwrap();
+        }
+    };
+    let mut controls = Controls::new(&cancel).with_fixture(&channel, include_bytes!("investigation.rs")).unwrap();
+    controls.checkpoint = &contaminate;
+    let pin = prepare_with(&root, 101, false, "survey", &controls).unwrap();
+    let error = execute(&root, &pin, Mode::Run, &controls).unwrap_err();
+    assert_eq!(error, "contaminated private workspace");
+    assert!(!root.join("report.json").exists());
+}
