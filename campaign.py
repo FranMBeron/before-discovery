@@ -11,6 +11,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from hashlib import sha256
 from itertools import permutations
+import inspect
 import json
 import os
 from pathlib import Path
@@ -20,6 +21,7 @@ from harness.domain import fingerprint
 from harness.jsonutil import check_json
 from ledger import digest
 from preflight import _fields, _hash, validate_settings
+from tool_registry import ToolRegistry
 
 
 _ARTIFACTS = frozenset({
@@ -71,6 +73,41 @@ def _validate_spec(spec):
         raise ValueError("assignment, capability, seed or common settings drift")
 
 
+def _active_implementation(registry, domain):
+    """Check the selected registry before allowing any worker instrumentation."""
+    if not isinstance(registry, ToolRegistry):
+        raise ValueError("expected a concrete typed tool registry")
+    for name in ("validate", "execute"):
+        bound = getattr(registry, name)
+        if (not inspect.ismethod(bound) or bound.__self__ is not registry
+                or bound.__func__ is not getattr(type(registry), name)):
+            raise ValueError("unexpected registry method override")
+    operations = registry._operations
+    if (not operations or any(name != op.name for name, op in operations.items())
+            or ToolRegistry(registry.input_sha256, operations.values()).registry_sha256
+            != registry.registry_sha256):
+        raise ValueError("active registry differs from published schema")
+    code = fingerprint(domain, registry)
+    # A function from another trial can have identical source and different
+    # captured pixels. Commit simple fixture data and references to registered
+    # helpers separately. Opaque handles require a different offline contract.
+    captures = {}
+    for name, op in operations.items():
+        values = {}
+        for key, value in inspect.getclosurevars(op.handler).nonlocals.items():
+            if inspect.isfunction(value):
+                names = sorted(n for n, candidate in operations.items() if candidate.handler is value)
+                if not names:
+                    raise ValueError("unregistered captured helper")
+                values[key] = ["operation", names]
+            else:
+                data = list(value) if type(value) is tuple else value
+                check_json(data)
+                values[key] = [type(value).__name__, digest(data)]
+        captures[name] = values
+    return digest([code, captures])
+
+
 def build_campaign(seed, limits, settings, artifacts, registry, domain, *, harness_commit, nonce):
     """Compile a new manifest or recompute it for replay. Use a fresh random nonce."""
     _fields(artifacts, _ARTIFACTS)
@@ -87,7 +124,7 @@ def build_campaign(seed, limits, settings, artifacts, registry, domain, *, harne
                 repetitions=6, limits=deepcopy(limits), settings=deepcopy(settings),
                 artifacts=pins, harness_commit=harness_commit,
                 registry_sha256=registry.registry_sha256,
-                implementation_sha256=fingerprint(domain, registry))
+                implementation_sha256=_active_implementation(registry, domain))
     spec["assignments"] = _schedule(seed, nonce, digest(spec))
     _validate_spec(spec)
     return spec

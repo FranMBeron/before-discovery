@@ -10,6 +10,7 @@ import campaign
 from fixture_tools import SyntheticTools
 from ledger import digest
 from test_preflight import fixture
+from tool_registry import IntegerArgument, Operation
 
 
 class CampaignTests(unittest.TestCase):
@@ -90,6 +91,20 @@ class CampaignTests(unittest.TestCase):
             self.build()
         self.tools = SyntheticTools(self.raw)
         with patch.object(self.tools, "validate", return_value=None):
+            with self.assertRaises(ValueError):
+                self.validate()
+
+    def test_active_registry_bounds_and_execution_cannot_hide_behind_static_pins(self):
+        op = self.tools._operations["pair_sum.v1"]
+        widened = Operation(op.name, (IntegerArgument("index", 0, 4096),), op.handler)
+        with patch.object(self.tools, "_operations", {op.name: widened}):
+            with self.assertRaises(ValueError):
+                self.validate()
+        with patch.object(self.tools, "execute", return_value={"value": 777}):
+            with self.assertRaises(ValueError):
+                self.validate()
+        foreign = SyntheticTools(dict(samples=[9, 9], controls=[0, 0]))
+        with patch.object(self.tools, "_operations", foreign._operations):
             with self.assertRaises(ValueError):
                 self.validate()
 
