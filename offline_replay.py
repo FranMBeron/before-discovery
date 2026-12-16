@@ -40,6 +40,12 @@ def verify_cycle(snapshot, seed=42) -> None:
                 value = row.pop(field)
                 if type(value) is not type(job[field]) or value != job[field]:
                     raise ValueError("trial does not match its assignment")
+            if row["failure_reason"] == "missing_result":
+                # This placeholder was synthesized by aggregate, not scored.
+                # Omit the score so aggregate regenerates the canonical record.
+                # The full summary digest below checks every field, including
+                # the inferred task (null when the entire cycle is missing).
+                continue
             if row["task"] != rules.task or row["rules_sha256"] != rules.sha256:
                 raise ValueError("unexpected synthetic scoring rules")
             if digest(row["observation"]["limits"]) != limits_hash:
