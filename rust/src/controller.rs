@@ -61,7 +61,7 @@ fn sources() -> V {
             obj([$(($name, sha256(include_bytes!($name)).into())),+])
         };
     }
-    inventory!("lib.rs", "main.rs", "slot.rs", "controller.rs", "workspace.rs",
+    inventory!("lib.rs", "main.rs", "slot.rs", "controller.rs", "workspace.rs", "worker.rs",
                "memory.rs", "budget.rs", "journal.rs", "experiment.rs", "transport.rs",
                "policy.rs", "policy/fixture.rs", "policy/project.rs", "science.rs",
                "json.rs", "json/hash.rs", "../Cargo.toml", "../../Cargo.toml", "../../Cargo.lock")

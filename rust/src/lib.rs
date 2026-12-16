@@ -9,6 +9,7 @@ pub mod transport;
 mod controller;
 mod science;
 mod slot;
+mod worker;
 mod workspace;
 
 pub use controller::{execute, prepare, prepare_with, Controls, Mode};

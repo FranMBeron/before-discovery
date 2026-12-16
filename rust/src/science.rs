@@ -2,14 +2,12 @@
 //! inputs only. Its grammar has no capability to accept a path or policy.
 use crate::json::{arr, obj, parse, sha256, Value as V};
 use crate::policy::Action;
-use std::io::{Read, Write};
-use std::process::{Command, Stdio};
-use std::thread;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::process::Command;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 const BRIDGE: &str = include_str!("../science.py");
-const LIMIT: u64 = 600_000;
+const LIMIT: usize = 600_000;
 const MAX_INPUT: usize = 262_144;
 
 type Result<T> = std::result::Result<T, String>;
@@ -38,48 +36,19 @@ impl Key {
 
     fn invoke_until(self, method: &str, args: V, cancel: &AtomicBool, end: Instant) -> Result<V> {
         let deadline = end.min(Instant::now() + Duration::from_secs(5));
-        let active = || !cancel.load(Ordering::Acquire) && Instant::now() < deadline;
         let body = obj([
             ("seed", self.seed.into()), ("block", self.block.into()),
             ("method", method.into()), ("args", args),
         ]).to_string();
         if body.len() > MAX_INPUT { return Err("oversized science request".into()); }
         let pins = sources();
-        if !active() { return Err("science operation cancelled".into()); }
-        let mut child = Command::new("/usr/bin/python3")
-            .args(["-ISB", "-X", "pycache_prefix=/dev/null", "-c", BRIDGE])
+        let mut worker = Command::new("/usr/bin/python3");
+        worker.args(["-ISB", "-X", "pycache_prefix=/dev/null", "-c", BRIDGE])
             .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
             .arg(pins["fields"].as_str().unwrap())
             .arg(pins["ledger"].as_str().unwrap())
-            .current_dir("/").env_clear()
-            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
-            .spawn().map_err(|e| format!("science worker: {e}"))?;
-        let mut input = child.stdin.take().unwrap();
-        let output = child.stdout.take().unwrap();
-        let writer = thread::spawn(move || input.write_all(body.as_bytes()));
-        let reader = thread::spawn(move || {
-            let mut buffer = Vec::new();
-            output.take(LIMIT + 1).read_to_end(&mut buffer).map(|_| buffer)
-        });
-        let success = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break status.success() && active(),
-                Ok(None) if active() => {
-                    thread::sleep(Duration::from_millis(2));
-                }
-                _ => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    break false;
-                }
-            }
-        };
-        let written = writer.join();
-        let bytes = reader.join().map_err(|_| "science output failed")?
-            .map_err(|e| e.to_string())?;
-        if !success || !matches!(written, Ok(Ok(()))) || bytes.len() > LIMIT as usize {
-            return Err("invalid or incomplete science response".into());
-        }
+            .current_dir("/").env_clear();
+        let bytes = crate::worker::exchange(&mut worker, body.as_bytes(), cancel, deadline, LIMIT)?;
         let v = parse(std::str::from_utf8(&bytes).map_err(|_| "science response encoding")?)?;
         if v.as_object().is_none() { return Err("invalid science envelope".into()); }
         Ok(v)
@@ -111,7 +80,7 @@ impl Scene {
 
     pub fn replay(&self, action: &Action, actual: &V) -> Result<V> {
         let reply = self.key.invoke("replay", action.measurement().ok_or("measurement required")?)?;
-        if reply["result"] != *actual
+        if reply["result"].to_string() != actual.to_string()
             || reply["evidence"]["input_sha256"] != self.description["input_sha256"]
         {
             return Err("independent measurement mismatch".into());
