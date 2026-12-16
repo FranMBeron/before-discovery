@@ -1,3 +1,15 @@
+# Thirty-minute checkpoint · 18:44:11 ART · 2026-12-16 · harness-abc 8626115
+
+Started 18:14:11. Verification only from 19:32:11. Hard stop 19:44:11 ART.
+Eight participants in parallel at start, two returning reviewers for the latest fixes.
+
+| Gate | Status | Agents and revisions | Commands and evidence | Remaining |
+|---|---|---|---|---|
+| 1–3, 5 | PASS | autonomy, fits, workspace, transport, audit · c46d073 99ee253 8a4fd18 | `python3 -B -S -m investigation` prepare, run, resume and verify on fresh seed 374901. Identical reports, 18 slots with 6–7 steps. Reviewed 2,016 independent pixel reductions. 43 fake transport checks passed after forcing EAGAIN | An early 202 diagnostic left one unknown grant. Repeated isolated and concurrent checks did not reproduce it. EAGAIN was independently reproducible, causality unknown |
+| 4, 6 | PASS | deployment, statistics, integrator · 3ceece3 85c8cd6 8eb3583 | `python3 -B -S -m deployment` checked 18 profiles and the evaluator. Controlled cost reporting retains unresolved holds separately | Simulated host, tariffs and outcomes |
+| 7–8 | PARTIAL | audit, integrator, statistics and transport · 7dc5565 8626115 | `python3 -B -S verify_offline.py --science --seed 101` at f12ca8b passed 520 tests per interpreter with 43 standard skips, 258 normal and 163 adverse investigation claims. Preview validated six orders and the 523-byte demo replay matched. Latest review reproduced retained-reply mutation, prepared retry counting and late event time | Recheck fixes. Repeat both direct suites and both exports on identical final code |
+| Server | BLOCKED | All | No live activity | Independent host isolation, image and model verification, immutable inputs, custody and enforcement remain separate |
+
 # Integrated offline investigations · 18:25:56 ART · 2026-12-16 · harness-abc e8fa3c0
 
 Window 18:14:11–19:44:11 ART, verification-only cutoff 19:32:11.
