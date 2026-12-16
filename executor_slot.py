@@ -212,68 +212,74 @@ def drive(deps, protocol, job, raw, limits, home, journal, *, verify=False,
     start = resources.sample()
     with TemporaryDirectory() as scratch:
         slot = Slot(deps, protocol, job, raw, limits, home, Path(scratch))
-        pending = _restore(slot, journal)
-        if verify or journal.outcome is not None:
-            return _audit(slot, journal, pending)
+        return supervise(slot, journal, start, verify, cancel, checkpoint)
 
-        def seal(status):
-            overhead = resources.delta(clock)
-            outcome = slot.outcome(status, overhead)
-            if status != "pending":
-                try:
-                    resources.admit(limits, outcome["observed"], resources.total([]))
-                except ValueError:
-                    outcome["status"] = "budget_exhausted"
-            journal.seal(outcome)
-            return slot
 
-        clock = start
-        if pending:
-            request = pending["request"]
-            if pending["stage"] == "claimed":
-                return seal("pending")
-            if pending["stage"] == "recorded":
-                slot.apply(request, pending["receipt"])
-                slot.check_home()
-                journal.settle()
-                pending = None
-        while not slot.status:
-            spent = resources.total(slot.charges)
-            deadline = resources.deadline(clock, resources.remaining(limits, spent), cancel)
-            if deadline.is_set():
-                return seal("cancelled" if deadline.reason == "cancelled" else "budget_exhausted")
-            if not pending:
-                try:
-                    request = slot.request()
-                except Denied:
-                    return seal("budget_exhausted")
-                if not journal.prepare(request):
-                    raise ValueError("duplicate reservation")
-                checkpoint("prepared", job, request)
-            pending = None
-            if deadline.is_set():
-                return seal("cancelled" if deadline.reason == "cancelled" else "budget_exhausted")
-            if not journal.claim():
-                raise ValueError("duplicate dispatch")
-            checkpoint("claimed", job, request)
+def supervise(slot, journal, start, verify, cancel, checkpoint):
+    """Run a receipt-driven slot under the same serial reservation rules."""
+    job, limits = slot.job, slot.limits
+    pending = _restore(slot, journal)
+    if verify or journal.outcome is not None:
+        return _audit(slot, journal, pending)
+
+    def seal(status):
+        overhead = resources.delta(clock)
+        outcome = slot.outcome(status, overhead)
+        if status != "pending":
             try:
-                if deadline.is_set():
-                    return seal("pending")
-                result = slot.invoke(request, deadline)
-            except (ValueError, InterruptedError, TimeoutError):
-                # No trusted receipt. The amount spent cannot be inferred.
-                return seal("pending")
-            checkpoint("returned", job, request)
-            usage = resources.delta(clock, **slot.logical(request, result))
-            clock = resources.sample()
-            receipt = dict(action=request["action"], result=result, usage=usage)
-            journal.record(receipt)
-            checkpoint("recorded", job, request)
-            slot.apply(request, receipt)
+                resources.admit(limits, outcome["observed"], resources.total([]))
+            except ValueError:
+                outcome["status"] = "budget_exhausted"
+        journal.seal(outcome)
+        return slot
+
+    clock = start
+    if pending:
+        request = pending["request"]
+        if pending["stage"] == "claimed":
+            return seal("pending")
+        if pending["stage"] == "recorded":
+            slot.apply(request, pending["receipt"])
             slot.check_home()
             journal.settle()
-            checkpoint("settled", job, request)
+            pending = None
+    while not slot.status:
+        spent = resources.total(slot.charges)
+        deadline = resources.deadline(clock, resources.remaining(limits, spent), cancel)
+        if deadline.is_set():
+            return seal("cancelled" if deadline.reason == "cancelled" else "budget_exhausted")
+        if not pending:
+            try:
+                request = slot.request()
+            except Denied:
+                return seal("budget_exhausted")
+            if not journal.prepare(request):
+                raise ValueError("duplicate reservation")
+            checkpoint("prepared", job, request)
+        pending = None
+        if deadline.is_set():
+            return seal("cancelled" if deadline.reason == "cancelled" else "budget_exhausted")
+        if not journal.claim():
+            raise ValueError("duplicate dispatch")
+        checkpoint("claimed", job, request)
+        try:
             if deadline.is_set():
-                return seal("cancelled" if deadline.reason == "cancelled" else "budget_exhausted")
+                return seal("pending")
+            result = slot.invoke(request, deadline)
+        except (ValueError, InterruptedError, TimeoutError):
+            # No trusted receipt. The amount spent cannot be inferred.
+            return seal("pending")
+        checkpoint("returned", job, request)
+        usage = resources.delta(clock, **slot.logical(request, result))
+        clock = resources.sample()
+        receipt = dict(action=request["action"], result=result, usage=usage)
+        journal.record(receipt)
+        checkpoint("recorded", job, request)
+        slot.apply(request, receipt)
         slot.check_home()
-        return seal(slot.status)
+        journal.settle()
+        checkpoint("settled", job, request)
+        if deadline.is_set():
+            return seal("cancelled" if deadline.reason == "cancelled" else "budget_exhausted")
+    slot.check_home()
+    return seal(slot.status)

@@ -38,22 +38,25 @@ class Dependencies:
     workspace: object = executor_workspace
     mission: object = executor_mission
 
+    def freeze(self, seed, adverse, nonce):
+        return _freeze(seed, adverse, nonce, self)
+
+    def report(self, manifest, scenes, slots, journals):
+        return _report(self, manifest, scenes, slots, journals)
+
+    def drive(self, *args, **options):
+        return drive(self, *args, **options)
+
     def identity(self):
         return {key: [module.__name__, file_digest(module.__file__)]
                 for key, module in vars(self).items()}
 
 
-def _freeze(seed, adverse, nonce, deps):
+def schedule(seed, adverse, nonce, deps):
+    """Generate six deliveries once and pair them across all orders."""
     if (type(seed) is not int or not 0 <= seed < 2**32 or type(adverse) is not bool
             or type(nonce) is not str or len(nonce) != 32 or not nonce.isalnum()):
         raise ValueError("invalid offline campaign parameters")
-    import astropy
-    import numpy
-    spec = deps.provider.identity()
-    validate_settings(spec["settings"])
-    same(spec, executor_provider.identity())
-    base = Path(__file__).resolve().parent
-    sources = {key: file_digest(base / (key + ".py")) for key in _MODULES}
     scenes = [deps.mission.generate(seed, block) for block in range(6)]
     orders = sorted(itertools.permutations("ABC"), key=lambda order: digest([seed, order]))
     assignments = []
@@ -66,6 +69,18 @@ def _freeze(seed, adverse, nonce, deps):
                                     session=digest([nonce, index]), tools=arm != "A",
                                     input_sha256=sha256(raw).hexdigest(),
                                     truth_sha256=digest(truth), scenario=scenario))
+    return scenes, assignments
+
+
+def _freeze(seed, adverse, nonce, deps):
+    scenes, assignments = schedule(seed, adverse, nonce, deps)
+    import astropy
+    import numpy
+    spec = deps.provider.identity()
+    validate_settings(spec["settings"])
+    same(spec, executor_provider.identity())
+    base = Path(__file__).resolve().parent
+    sources = {key: file_digest(base / (key + ".py")) for key in _MODULES}
     manifest = dict(schema="offline-fits.v1", seed=seed, adverse=adverse, nonce=nonce,
                     versions=[sys.version, numpy.__version__, astropy.__version__],
                     brief=BRIEF, provider=spec, sources=sources,
@@ -87,7 +102,7 @@ def _publication(root, pin, create=False):
 def prepare(root, seed, *, adverse=False, deps=Dependencies()):
     """Create all 18 serial authorities before publishing the manifest."""
     root = Path(root)
-    manifest, _ = _freeze(seed, adverse, secrets.token_hex(16), deps)
+    manifest, _ = deps.freeze(seed, adverse, secrets.token_hex(16))
     pin = digest(manifest)
     root.mkdir(mode=0o700)
     (root / "private").mkdir(mode=0o700)
@@ -105,14 +120,33 @@ def _open(root, pin, deps):
         manifest = _read_object(root / "manifest.json")
         if digest(manifest) != pin:
             raise ValueError("manifest pin mismatch")
-        frozen, scenes = _freeze(manifest["seed"], manifest["adverse"], manifest["nonce"], deps)
+        frozen, scenes = deps.freeze(manifest["seed"], manifest["adverse"], manifest["nonce"])
         same(manifest, frozen)
         if (root / "private").is_symlink() or not (root / "private").is_dir():
             raise ValueError("missing private workspace parent")
         journals = _journals(root, manifest, pin)
+        _check_allocations(root / "private", manifest["assignments"], journals)
         yield manifest, scenes, journals
     finally:
         os.close(fd)
+
+
+def _check_allocations(parent, jobs, journals):
+    """Reject pre-seeded homes anywhere in the schedule before dispatch."""
+    allowed = set()
+    for job, journal in zip(jobs, journals):
+        records = journal.records
+        if not records or records[0]["stage"] == "prepared":
+            continue
+        name = job["session"]
+        allowed.add(name)
+        # A process killed inside setup may leave one unpublished staging
+        # directory. Never read it, promote it, or reissue that claim.
+        if records[0]["stage"] == "claimed" and not os.path.lexists(parent / name):
+            allowed.add("." + name + ".staging")
+    for entry in parent.iterdir():
+        if entry.name not in allowed or entry.is_symlink() or not entry.is_dir():
+            raise ValueError("unexpected private allocation")
 
 
 def _report(deps, manifest, scenes, slots, journals):
@@ -168,12 +202,12 @@ def execute(root, pin, *, mode="run", deps=Dependencies(), cancel=None, checkpoi
         for job, journal in zip(manifest["assignments"], journals):
             raw, _ = scenes[job["block"]]
             options = {} if checkpoint is None else dict(checkpoint=checkpoint)
-            slot = drive(deps, pin, job, raw, manifest["limits"],
-                         root / "private" / job["session"], journal,
-                         verify=mode == "verify", cancel=cancel, **options)
+            slot = deps.drive(pin, job, raw, manifest["limits"],
+                              root / "private" / job["session"], journal,
+                              verify=mode == "verify", cancel=cancel, **options)
             slots.append(slot)
         start = meter.sample()
-        report = _report(deps, manifest, scenes, slots, journals)
+        report = deps.report(manifest, scenes, slots, journals)
         verification = meter.delta(start)
         commitment = {"report_sha256": digest(report)}
         if os.path.lexists(target):
@@ -187,8 +221,8 @@ def execute(root, pin, *, mode="run", deps=Dependencies(), cancel=None, checkpoi
         return dict(manifest=pin, report=report, verification=verification, preflight=boundary)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+def main(deps=Dependencies(), description=__doc__):
+    parser = argparse.ArgumentParser(description=description, allow_abbrev=False)
     commands = parser.add_subparsers(dest="mode", required=True)
     for mode in ("prepare", "run", "resume", "verify"):
         command = commands.add_parser(mode, allow_abbrev=False)
@@ -201,9 +235,9 @@ def main():
     args = parser.parse_args()
     try:
         if args.mode == "prepare":
-            print(prepare(args.root, args.seed, adverse=args.faulted))
+            print(prepare(args.root, args.seed, adverse=args.faulted, deps=deps))
         else:
-            print(json.dumps(execute(args.root, args.pin, mode=args.mode), allow_nan=False))
+            print(json.dumps(execute(args.root, args.pin, mode=args.mode, deps=deps), allow_nan=False))
     except (ValueError, OSError, ImportError, KeyError) as exc:
         parser.error(str(exc))
 
