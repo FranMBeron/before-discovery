@@ -6,6 +6,7 @@ There is no entry point for participant code, live providers or real inputs.
 """
 from hashlib import sha256
 import json
+import math
 import os
 from pathlib import Path
 import selectors
@@ -66,7 +67,8 @@ def _check_workspace(root, files, checkpoint=False):
         raise ValueError("unexpected workspace contents")
     for name in allowed:
         path = root / name
-        if path.is_symlink() or (not path.is_dir() if name in directories else not path.is_file()):
+        if path.is_symlink() or (not path.is_dir() if name in directories
+                                 else not path.is_file() or path.stat().st_nlink != 1):
             raise ValueError("invalid workspace entry")
         if name in staged and (path.stat().st_size != len(staged[name])
                                or path.read_bytes() != staged[name]):
@@ -102,18 +104,31 @@ def _collect(child, deadline):
     return status, b"", usage
 
 
+class _NotStarted(OSError):
+    """No child was created, so there is no worker CPU or provider attempt."""
+
+
 def _launch(root, request, deadline):
     env = {"HOME": str(root / "home"), "TMPDIR": str(root / "scratch"),
            "XDG_CACHE_HOME": str(root / "cache")}
     command = [str(Path(sys.executable).resolve()), "-I", "-S", "-B", "code/fixture_worker.py"]
     # Hand off an already-open read-only descriptor with no remaining pathname.
     path = root / "request.json"
-    with path.open("xb") as stream:
-        stream.write(json.dumps(request, allow_nan=False).encode())
-    with path.open("rb") as source:
-        path.unlink()
-        with subprocess.Popen(command, cwd=root, env=env, stdin=source, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL, close_fds=True) as child:
+    try:
+        with path.open("xb") as stream:
+            stream.write(json.dumps(request, allow_nan=False).encode())
+        source = path.open("rb")
+    except OSError as exc:
+        raise _NotStarted from exc
+    with source:
+        try:
+            path.unlink()
+            process = subprocess.Popen(command, cwd=root, env=env, stdin=source,
+                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                       close_fds=True)
+        except OSError as exc:
+            raise _NotStarted from exc
+        with process as child:
             try:
                 status, output, usage = _collect(child, deadline)
             except BaseException:
@@ -180,11 +195,17 @@ def _trial(job, request, image):
                 worker_cpu = None
                 dispatched = True
                 status, output, worker_cpu = _launch(root, request, deadline)
+                if (type(worker_cpu) not in (int, float) or worker_cpu < 0
+                        or worker_cpu > sys.float_info.max or not math.isfinite(worker_cpu)):
+                    worker_cpu = None
+                    raise ValueError("invalid worker CPU measurement")
                 if status == "ok":
                     _check_workspace(root, files, checkpoint=arm == "C")
                     packet = _receipt(output, request_hash, request, root)
     except (ValueError, RecursionError):
         status = "rejected"
+    except _NotStarted:
+        dispatched, worker_cpu, status = False, 0.0, "crash"
     except OSError:
         status = "crash"
     elapsed = time.monotonic() - start
@@ -234,7 +255,7 @@ def measured_cycle(seed=42):
     scores = {}
     for job in plan["assignments"]:
         request = {
-            "session": uuid4().hex, "route": _ROUTES[job["arm"]],
+            "session": digest([job["workspace"], uuid4().hex]), "route": _ROUTES[job["arm"]],
             "protocol_sha256": protocol_hash, "limits": shared["limits"], "brief": brief,
             "inputs": inputs, "input_sha256": input_hash,
         }
