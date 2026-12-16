@@ -1,3 +1,13 @@
+## Integrated executor milestone · 17:42 ART · harness-abc 5d3a500
+
+| Gate | Status | Agents and SHA | Command and evidence | Next step |
+|---|---|---|---|---|
+| 1–4 | PARTIAL | Integrator f5678d8, 93ab9ab, 600e240, 5d3a500 | `.venv/bin/python -m unittest -v test_executor test_executor_provider` passed 18 tests, including one complete A/B/C block with three charged transient replies and 15 cancellations | Repeat clean and interrupted cycles after fixes |
+| 5–6 | PARTIAL | Independent reviews by mission, resources and recovery | `.venv/bin/python -m unittest test_executor test_executor_workspace` passed 18 at 93ab9ab. Fixed rejection and exhaustion loops, lost edits, interrupted setup, incomplete source freeze, calibration and misplaced detections | Recheck durable proofs and accounting under the full executor |
+| 7 | PARTIAL | Integrator b586a4c | Direct guarded `verify_offline._integrated` development run at seed 101 before review fixes. 378 normal claims, 249 adverse claims, 5 abrupt exits, 7 pending. Two reopens and two replays per cycle | New retry semantics remove one synthetic control call per retry. Export both seeds from the updated committed tree |
+
+Deadline 18:54:53 ART, verification only from 18:42:53. No server work.
+
 ## Executor milestone · 17:35 ART · harness-abc af42ba0
 
 | Gate | Status | Agents and SHA | Reproduction and evidence | Next step |
