@@ -1,5 +1,6 @@
 """Offline campaign freeze, checked against actual local source and synthetic bytes."""
 from copy import deepcopy
+from importlib.util import find_spec
 import json
 from pathlib import Path
 import tempfile
@@ -107,6 +108,33 @@ class CampaignTests(unittest.TestCase):
         with patch.object(self.tools, "_operations", foreign._operations):
             with self.assertRaises(ValueError):
                 self.validate()
+
+    @unittest.skipUnless(find_spec("astropy"), "optional Astropy unavailable")
+    def test_exposure_manifest_is_bound_to_actual_tool_closure(self):
+        from dataclasses import replace
+        from mission_domain import MissionDomain
+        from mission_fixture import invented_inputs
+        from mission_tools import mission_tools
+
+        inputs = invented_inputs(101)
+        domain = MissionDomain()
+        tools = mission_tools(inputs, inputs.sha256)
+        self.artifacts.update(
+            raw_inputs=json.dumps(inputs.manifest, sort_keys=True, separators=(",", ":")).encode(),
+            domain=Path(__file__).with_name("mission_domain.py").read_bytes(),
+            tools=Path(__file__).with_name("mission_tools.py").read_bytes())
+
+        def build():
+            return campaign.build_campaign(
+                81, self.limits, self.settings, self.artifacts, tools, domain,
+                harness_commit="d" * 40, nonce=digest("exposures"))
+
+        self.assertEqual(build()["artifacts"]["raw_inputs"], inputs.sha256)
+        alternate = replace(inputs, solution="foreign")
+        swapped = mission_tools(alternate, alternate.sha256)
+        with patch.object(tools, "_operations", swapped._operations):
+            with self.assertRaises(ValueError):
+                build()
 
     def test_rejects_missing_limits_bad_settings_and_fallback(self):
         for group in (self.settings, self.limits):

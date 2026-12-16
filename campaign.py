@@ -8,7 +8,7 @@ state. A local workspace probe cannot attest server isolation or live limits.
 """
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, is_dataclass
 from hashlib import sha256
 from itertools import permutations
 import inspect
@@ -102,6 +102,12 @@ def _active_implementation(registry, domain):
                 if not names:
                     raise ValueError("unregistered captured helper")
                 values[key] = ["operation", names]
+            elif is_dataclass(value) and not isinstance(value, type) and value.__dataclass_params__.frozen:
+                manifest = getattr(value, "manifest", None)
+                if type(manifest) is not dict or digest(manifest) != registry.input_sha256:
+                    raise ValueError("captured manifest differs from frozen inputs")
+                values[key] = ["manifest", type(value).__module__, type(value).__qualname__,
+                               registry.input_sha256]
             else:
                 data = list(value) if type(value) is tuple else value
                 check_json(data)

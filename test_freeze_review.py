@@ -1,9 +1,15 @@
 """Independent adversarial review of the disposable, one-shot planner boundary."""
-from unittest.mock import patch
+from importlib.util import find_spec
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
+import campaign
 from codex_transport import CodexError
 from ledger import digest
+import test_campaign
 import test_codex_transport as fake
 
 
@@ -44,28 +50,27 @@ class SnapshotReviewTests(unittest.TestCase):
         with self.assertRaises((ValueError, CodexError)):
             self.cli.transport().request("fixture", window + 2)
 
-    def test_replay_checks_actual_usage_against_bound_context_window(self):
+    def test_replay_rejects_impossible_allowance_and_oversized_context(self):
         self.cli.fake()
         provider = self.cli.transport()
         reply = provider.request("fixture", 15)
-        # Recommit a physically impossible window even with a matching
-        # allowance. Use an otherwise internally consistent request.
+        # Recommit internally consistent claims that would not be admissible.
         window = fake.SETTINGS["context_window"]
-        allowance = window + 2
         excluded = {"observed", "usage", "request_sha256", "proposal_sha256", "status"}
-        binding = {k: v for k, v in reply.receipt.items() if k not in excluded}
-        binding["allowance"] = allowance
-        binding["request_sha256"] = digest(binding)
-        observed = dict(reply.observed, request_sha256=binding["request_sha256"])
-        usage = dict(reply.usage, input_tokens=window, output_tokens=2)
-        receipt = dict(reply.receipt, **binding, observed=observed, usage=usage)
-        with self.assertRaises(ValueError):
-            provider.verify(receipt, digest(receipt), "fixture", allowance, reply.proposal)
+        for context, allowance, usage in (
+                ("fixture", window + 2, dict(reply.usage, input_tokens=window, output_tokens=2)),
+                ("é" * 32769, 15, reply.usage)):
+            binding = {k: v for k, v in reply.receipt.items() if k not in excluded}
+            binding.update(allowance=allowance, context_sha256=digest(context))
+            binding["request_sha256"] = digest(binding)
+            observed = dict(reply.observed, request_sha256=binding["request_sha256"])
+            receipt = dict(reply.receipt, **binding, observed=observed, usage=usage)
+            with self.subTest(context_bytes=len(context.encode())), self.assertRaises(ValueError):
+                provider.verify(receipt, digest(receipt), context, allowance, reply.proposal)
 
 
 class WorkspaceReviewTests(unittest.TestCase):
     def setUp(self):
-        import test_campaign
         self.fixture = test_campaign.CampaignTests()
         self.addCleanup(self.fixture.doCleanups)
         self.fixture.setUp()
@@ -90,20 +95,12 @@ class WorkspaceReviewTests(unittest.TestCase):
 
 
 class MissionCampaignReviewTests(unittest.TestCase):
+    @unittest.skipUnless(find_spec("astropy"), "optional Astropy unavailable")
     def test_freeze_actual_mission_registry_and_reject_swapped_exposure_closure(self):
-        from importlib.util import find_spec
-        import json
-        from pathlib import Path
-        from tempfile import TemporaryDirectory
-
-        import campaign
-        import test_campaign
         from mission_domain import MissionDomain
         from mission_fixture import invented_inputs
         from mission_tools import mission_tools
 
-        if find_spec("astropy") is None:
-            self.skipTest("optional Astropy unavailable")
         sample = test_campaign.CampaignTests()
         self.addCleanup(sample.doCleanups)
         sample.setUp()

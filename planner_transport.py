@@ -134,6 +134,10 @@ class PlannerTransport(ABC):
     def _validate_request(self, context, max_tokens):
         if self.enabled is not True:
             raise self.error("transport disabled")
+        self._validate_context(context, max_tokens)
+
+    @staticmethod
+    def _validate_context(context, max_tokens):
         if (type(max_tokens) is not int or max_tokens <= 0 or type(context) is not str
                 or len(context) > 65536 or len(context.encode("utf-8")) > 65536):
             raise ValueError("invalid context or token allowance")

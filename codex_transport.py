@@ -134,12 +134,12 @@ class CodexTransport(PlannerTransport):
 
     def verify(self, receipt, expected_sha256, context, max_tokens, proposal):
         """Replay a successful turn against a trusted pin and the original claim."""
+        self._validate_context(context, max_tokens)
         _hash(expected_sha256)
         check_json(receipt)
         check_json(proposal)
         if (type(receipt) is not dict or digest(receipt) != expected_sha256
-                or not self._frozen_matches(proposal) or type(context) is not str
-                or type(max_tokens) is not int or max_tokens <= 0):
+                or not self._frozen_matches(proposal)):
             raise ValueError("receipt commitment or proposal mismatch")
         binding = self._binding(context, max_tokens)
         usage = receipt.get("usage")
