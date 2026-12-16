@@ -66,6 +66,25 @@ variant!(Object, BTreeMap<String, V>, as_object, as_object_mut);
 variant!(Bool, bool, boolean, boolean_mut);
 variant!(Float, f64, float, float_mut);
 
+/// Round once to a binary64 quotient, including when either integer is
+/// wider than the significand. Used for individual samples and their sums.
+/// The denominator is a nonzero i64, so normalized operands fit in u128.
+pub(crate) fn integer_ratio(n: i128, d: i64) -> f64 {
+    debug_assert_ne!(d, 0);
+    if n == 0 { return 0.0 / d as f64; }
+    let a = n.unsigned_abs();
+    let b = d.unsigned_abs() as u128;
+    let exponent = b.leading_zeros() as i32 - a.leading_zeros() as i32;
+    // Align the leading bits, then retain exactly 53 bits in the quotient.
+    let below = if exponent >= 0 { a < (b << exponent) } else { (a << -exponent) < b };
+    let shift = 52 - exponent + i32::from(below);
+    let (a, b) = if shift >= 0 { (a << shift, b) } else { (a, b << -shift) };
+    let (q, r) = (a / b, a % b);
+    let round_up = r > b - r || (r == b - r && q % 2 == 1);
+    let value = (q + u128::from(round_up)) as f64 * 2.0_f64.powi(-shift);
+    if (n < 0) != (d < 0) { -value } else { value }
+}
+
 impl V {
     pub fn get(&self, key: &str) -> Option<&V> { self.as_object()?.get(key) }
     pub fn is_null(&self) -> bool { matches!(self, Self::Null) }
@@ -81,6 +100,32 @@ impl V {
             Self::Float(f) if f.is_finite() => Some(*f),
             _ => None,
         }
+    }
+
+    /// Compare JSON numbers without rounding a wide integer to the nearest
+    /// representable float. A finite f64 truncated to i128 is exact near the
+    /// i64 range, and saturates outside it without changing the ordering.
+    pub fn numeric_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        fn mixed(i: i64, f: f64) -> std::cmp::Ordering {
+            (i as i128).cmp(&(f as i128))
+                .then_with(|| 0.0_f64.partial_cmp(&f.fract()).unwrap())
+        }
+        match (self, other) {
+            (Self::Int(a), Self::Int(b)) => Some(a.cmp(b)),
+            (Self::Int(i), Self::Float(f)) if f.is_finite() => Some(mixed(*i, *f)),
+            (Self::Float(f), Self::Int(i)) if f.is_finite() => Some(mixed(*i, *f).reverse()),
+            (Self::Float(a), Self::Float(b)) if a.is_finite() && b.is_finite() => a.partial_cmp(b),
+            _ => None,
+        }
+    }
+
+    pub fn numeric_ratio(&self, denominator: &Self) -> Option<f64> {
+        let result = match (self, denominator) {
+            (_, Self::Int(0)) => return None,
+            (Self::Int(n), Self::Int(d)) => integer_ratio(*n as i128, *d),
+            _ => self.as_f64()? / denominator.as_f64()?,
+        };
+        result.is_finite().then_some(result)
     }
 }
 impl Index<&str> for V {
@@ -295,6 +340,43 @@ impl Reader<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mixed_numbers_keep_integer_precision_and_fractional_order() {
+        use std::cmp::Ordering::{Equal, Greater, Less};
+        for (i, f, expected) in [
+            ((1_i64 << 53) + 1, 9007199254740992.0, Greater),
+            (i64::MAX, i64::MAX as f64, Less),
+            (i64::MIN, i64::MIN as f64, Equal),
+            (i64::MIN, -f64::MAX, Greater),
+            (i64::MAX, f64::MAX, Less),
+            (-1, -1.25, Greater), (1, 1.25, Less), (0, -0.0, Equal),
+            (0, f64::from_bits(1), Less),
+        ] {
+            assert_eq!(V::Int(i).numeric_cmp(&V::Float(f)), Some(expected));
+            assert_eq!(V::Float(f).numeric_cmp(&V::Int(i)), Some(expected.reverse()));
+        }
+        for invalid in [V::Null, V::Bool(true), V::Float(f64::INFINITY), V::Float(f64::NAN)] {
+            assert_eq!(invalid.numeric_cmp(&V::Int(0)), None);
+            assert_eq!(V::Float(0.0).numeric_cmp(&invalid), None);
+        }
+    }
+
+    #[test]
+    fn integer_division_rounds_once_at_decision_thresholds() {
+        let n = V::Int(54043195528445953);
+        let d = V::Int(9007199254740993);
+        assert_eq!(n.numeric_ratio(&d), Some(5.999999999999999));
+        assert_eq!(integer_ratio(9007199254740993, 1), 9007199254740992.0);
+        assert_eq!(integer_ratio(9007199254740995, 1), 9007199254740996.0);
+        assert_eq!(integer_ratio(0, -1).to_bits(), (-0.0_f64).to_bits());
+        assert_eq!(integer_ratio(1, i64::MIN), -2.0_f64.powi(-63));
+        assert_eq!(integer_ratio(i128::MIN, 1), i128::MIN as f64);
+        assert_eq!(integer_ratio(i128::MAX, i64::MIN), -2.0_f64.powi(64));
+        assert_eq!(n.numeric_ratio(&V::Int(0)), None);
+        assert_eq!(n.numeric_ratio(&V::Float(-0.0)), None);
+        assert_eq!(n.numeric_ratio(&V::Float(f64::NAN)), None);
+    }
 
     #[test]
     fn wire_matches_python() {
