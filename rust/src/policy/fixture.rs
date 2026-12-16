@@ -149,10 +149,9 @@ fn reduce(field: &V, observation: &V) -> Result<V> {
     ]))
 }
 
-#[derive(Clone, Copy)]
 struct Sample {
     dx: i64,
-    flux: f64,
+    flux: V,
     snr: f64,
 }
 
@@ -175,13 +174,13 @@ impl Survey {
             }
             for row in rows {
                 let dx = integer(&row["dx"], lo, hi)?;
-                let flux = row["flux"].as_f64().ok_or("invalid flux")?;
+                let flux = &row["flux"];
                 let uncertainty = row["uncertainty"].as_f64().ok_or("invalid uncertainty")?;
-                let snr = flux / uncertainty;
-                if uncertainty <= 0.0 || !snr.is_finite() {
+                let snr = flux.numeric_ratio(&row["uncertainty"]).ok_or("invalid signal")?;
+                if uncertainty <= 0.0 {
                     return Err("invalid signal".into());
                 }
-                let sample = Sample { dx, flux, snr };
+                let sample = Sample { dx, flux: flux.clone(), snr };
                 if let Some(prior) = samples.iter_mut().find(|s| s.dx == dx) {
                     *prior = sample;
                 } else {
@@ -192,13 +191,14 @@ impl Survey {
         Ok(Self { samples, radius })
     }
 
-    fn peak(&self) -> Result<Sample> {
+    fn peak(&self) -> Result<&Sample> {
         // Unequal masks change the precision of neighbors. Among credible
         // positions select the largest flux, retaining the first tied sample.
-        let mut best = *self.samples.first().ok_or("empty measurement")?;
-        for &sample in &self.samples {
+        let mut best = self.samples.first().ok_or("empty measurement")?;
+        for sample in &self.samples {
             let replace = if best.snr >= 6.0 {
-                sample.snr >= 6.0 && sample.flux > best.flux
+                sample.snr >= 6.0
+                    && sample.flux.numeric_cmp(&best.flux).ok_or("invalid flux")?.is_gt()
             } else {
                 sample.snr > best.snr
             };

@@ -89,9 +89,16 @@ fn integer(v: &V, lo: i64, hi: i64) -> Result<i64> {
     v.as_i64().filter(|n| (lo..=hi).contains(n)).ok_or_else(|| "invalid integer".into())
 }
 
+// Python str.strip() also treats the four ASCII information separators
+// as whitespace. Use the same test for shared controls and C-only text.
+pub(crate) fn valid_text(text: &str) -> bool {
+    text.len() <= 256
+        && text.chars().any(|c| !c.is_whitespace() && !matches!(c, '\u{1c}'..='\u{1f}'))
+}
+
 fn reason(d: &V) -> Result<String> {
     let text = d["reason"].as_str().ok_or("missing reason")?;
-    if text.trim().is_empty() || text.len() > 256 {
+    if !valid_text(text) {
         return Err("invalid reason".into());
     }
     Ok(text.into())
