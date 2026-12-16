@@ -7,14 +7,14 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, gettempdir
 
 
 ROOT = Path(__file__).resolve().parent
 
 
 def _git(*args):
-    env = dict(PATH=os.defpath, GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1",
+    env = dict(PATH=os.defpath, TMPDIR=gettempdir(), GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1",
                GIT_NO_REPLACE_OBJECTS="1", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
     return subprocess.check_output(["git", *args], cwd=ROOT, env=env)
 
@@ -77,7 +77,7 @@ if not result.wasSuccessful() or ('--science' in sys.argv and result.skipped):
 _CHECK = """
 from benchmark import preview, validate_preview
 from ledger import digest
-from controller import measured_cycle
+from controller import measured_cycle, measured_sky_cycle, verify_measured, verify_measured_sky
 from offline_replay import verify_cycle
 from simulation import simulate
 import json
@@ -88,6 +88,7 @@ if digest(plan) != digest(preview(seed)):
     raise SystemExit('Unexpected preview seed')
 verify_cycle(simulate(seed), seed)
 cycle = measured_cycle(seed)
+verify_measured(json.loads(json.dumps(cycle)), seed)
 trials = cycle['summary']['trials']
 rows = cycle['rows']
 if (cycle['plan_sha256'] != digest(plan) or cycle['live_ready'] is not False
@@ -102,6 +103,18 @@ print(json.dumps(dict(seed=seed, workers=len(rows), verified=0,
                       wall=sum(r['wall_seconds'] for r in rows),
                       worker_cpu=sum(r['worker_cpu_seconds'] for r in rows),
                       controller_cpu=sum(r['controller_cpu_seconds'] for r in rows))))
+injected = bool(seed % 2)
+sky = measured_sky_cycle(seed, injected=injected)
+verify_measured_sky(json.loads(json.dumps(sky)), seed, injected=injected)
+if (any(row['status'] != 'ok' for row in sky['rows'])
+        or any(t['failure_reason'] != 'unverified_limit' or not t['replay_success']
+               or t['error'] or t['false_positives'] for t in sky['summary']['trials'])):
+    raise SystemExit('Unexpected sky fixture outcome')
+print(json.dumps(dict(seed=seed, injected=injected, workers=len(sky['rows']), verified=0,
+                      input_sha256=sky['input_sha256'],
+                      wall=sum(r['wall_seconds'] for r in sky['rows']),
+                      worker_cpu=sum(r['worker_cpu_seconds'] for r in sky['rows']),
+                      controller_cpu=sum(r['controller_cpu_seconds'] for r in sky['rows']))))
 """
 
 
