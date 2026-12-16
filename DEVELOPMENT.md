@@ -1,3 +1,13 @@
+## First 30 minutes · 17:54:53 · 2026-12-16 ART · harness-abc c70ecf5
+
+| Gate | Status | Agents and SHA | Commands and counts | Gap and next step |
+|---|---|---|---|---|
+| 1–6 | PASS | Integrator 05d3ff6, all five agents finished, three second reviews complete | `python3 -m unittest -v` discovered 439 in 215.200 s with 42 optional skips. `python3 -m benchmark` returned 18 slots in six orders. New `python3 -m bd demo` and `python3 -m bd replay` matched. Both `git diff --check` and the base comparison passed | Finish direct venv suite and repeat export checks |
+| 7 | PARTIAL | Integrator 0531426 | `python3 -B -S verify_offline.py --science --seed 101` passed 437 checks in the venv, 378 normal and 246 adverse claims. Seed 202 passed both earlier suites | Both earlier exports predate two further tests. Use the final committed revision for both seeds |
+| Server | BLOCKED | No active agents | No host or provider attestation | No research authorized |
+
+Wall clock start 17:24:53. Verification only from 18:42:53. Absolute stop 18:54:53 ART.
+
 ## Review and publication milestone · 17:50 ART · harness-abc 05d3ff6
 
 | Gate | Status | Agents and SHA | Commands and evidence | Next step |
