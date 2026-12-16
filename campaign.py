@@ -20,7 +20,7 @@ import stat
 from harness.domain import fingerprint
 from harness.jsonutil import check_json
 from ledger import digest
-from preflight import _fields, _hash, validate_settings
+from preflight import _fields, _hash, _identifier, validate_settings
 from tool_registry import ToolRegistry
 
 
@@ -244,6 +244,24 @@ class FrozenCampaign:
     @property
     def limits(self):
         return self.manifest["limits"]
+
+    def planner_binding(self, trial, action, schema):
+        """Configuration only for a CLI-backed offline fixture. Never enables it."""
+        _identifier(action)
+        _hash(trial)
+        check_json(schema)
+        spec = self.manifest
+        _validate_spec(spec)
+        if digest(spec) != self.sha256:
+            raise ValueError("changed campaign")
+        if trial not in {digest(["session", slot["workspace"]]) for slot in spec["assignments"]}:
+            raise ValueError("unassigned trial")
+        artifacts = spec["artifacts"]
+        if digest(schema) != artifacts["schema"]:
+            raise ValueError("planner schema differs from campaign")
+        return dict(trial=trial, action=action, campaign_sha256=self.sha256,
+                    settings=spec["settings"], cli_sha256=artifacts["provider"],
+                    schema_sha256=artifacts["schema"], token_ceiling=spec["limits"]["tokens"])
 
 
 def validate_campaign(spec, expected_sha256, artifacts, registry, domain, evidence,

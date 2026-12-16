@@ -79,22 +79,29 @@ class CodexTransport(PlannerTransport):
     error = CodexError
 
     def __init__(self, executable, schema, *, settings=None, trial=None,
-                 action=None, campaign_sha256=None, cli_sha256=None, **kwargs):
+                 action=None, campaign_sha256=None, cli_sha256=None, schema_sha256=None,
+                 token_ceiling=None, **kwargs):
         super().__init__(executable, schema, **kwargs)
         self._frozen_matches = self.matches
         self._scope = None
         self._claim = Lock()
-        if not self.enabled and all(v is None for v in (settings, trial, action, campaign_sha256, cli_sha256)):
+        pins = (settings, trial, action, campaign_sha256, cli_sha256, schema_sha256, token_ceiling)
+        if not self.enabled and all(v is None for v in pins):
             return
         validate_settings(settings)
         _identifier(trial)
         _identifier(action)
         _hash(campaign_sha256)
+        if schema_sha256 is not None and schema_sha256 != digest(schema):
+            raise ValueError("planner schema differs from claim")
+        if token_ceiling is not None and (type(token_ceiling) is not int or token_ceiling < 1):
+            raise ValueError("expected a positive token ceiling")
         if cli_sha256 is None and self.enabled:
             cli_sha256 = self._executable_pin()
         _hash(cli_sha256)
         self._scope = json.dumps(dict(trial=trial, action=action, campaign_sha256=campaign_sha256,
-                                      cli_sha256=cli_sha256, settings=settings, schema_sha256=digest(schema)))
+                                      cli_sha256=cli_sha256, settings=settings, schema_sha256=digest(schema),
+                                      token_ceiling=token_ceiling))
 
     def _executable_pin(self):
         try:
@@ -110,6 +117,8 @@ class CodexTransport(PlannerTransport):
         scope = json.loads(self._scope)
         if max_tokens > scope["settings"]["context_window"]:
             raise ValueError("allowance exceeds context window")
+        if scope["token_ceiling"] is not None and max_tokens > scope["token_ceiling"]:
+            raise ValueError("allowance exceeds campaign ceiling")
         if digest(parse_object(self.schema)) != scope["schema_sha256"]:
             raise ValueError("schema drift")
         scope.update(context_sha256=digest(context), allowance=max_tokens)

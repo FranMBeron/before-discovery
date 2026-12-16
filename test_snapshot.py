@@ -1,9 +1,13 @@
 """The fake JSONL boundary must prove the same snapshot as preflight."""
 import json
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
+import campaign
 from codex_transport import CodexError, CodexTransport
 from ledger import digest
+import test_campaign
 from test_preflight import fixture
 import test_codex_transport as fake
 import test_codex_runtime as scenario
@@ -29,6 +33,44 @@ class SnapshotTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             CodexTransport(self.cli.cli, fake.SCHEMA, enabled=True).propose("", 15)
         self.assertFalse(self.cli.trace.exists())
+
+    def test_frozen_slot_admits_only_its_schema_and_executable_and_replays_without_cli(self):
+        sample = test_campaign.CampaignTests()
+        self.addCleanup(sample.doCleanups)
+        sample.setUp()
+        self.cli.fake()
+        sample.artifacts.update(provider=self.cli.cli.read_bytes(),
+                                schema=json.dumps(fake.SCHEMA, sort_keys=True,
+                                                  separators=(",", ":")).encode())
+        spec = sample.build()
+        with TemporaryDirectory() as parent:
+            probes = campaign.synthetic_evidence(spec, parent)
+            frozen = campaign.validate_campaign(
+                spec, digest(spec), sample.artifacts, sample.tools, sample.tools.domain,
+                probes, digest(probes), parent=parent)
+        trial = next(iter(probes["slots"].values()))["session"]
+        with self.assertRaises(ValueError):
+            frozen.planner_binding(digest("unassigned"), "plan-0", fake.SCHEMA)
+        with self.assertRaises(ValueError):
+            frozen.planner_binding(trial, "plan-0", scenario.ACTION)
+        options = frozen.planner_binding(trial, "plan-0", fake.SCHEMA)
+        with patch("subprocess.Popen", side_effect=AssertionError):
+            disabled = CodexTransport(self.cli.cli, fake.SCHEMA, **options)
+            with self.assertRaises(CodexError):
+                disabled.request("fixture", 15)
+            with self.assertRaises(ValueError):
+                CodexTransport(self.cli.cli, fake.SCHEMA, enabled=True, **options).request(
+                    "fixture", sample.limits["tokens"] + 1)
+        reply = CodexTransport(self.cli.cli, fake.SCHEMA, enabled=True, **options).request("fixture", 15)
+        self.assertEqual(reply.receipt["campaign_sha256"], frozen.sha256)
+        self.assertEqual(reply.receipt["settings"], frozen.settings)
+        self.cli.fake(fake.events('{"choice":"second"}'))
+        with self.assertRaises(CodexError):
+            CodexTransport(self.cli.cli, fake.SCHEMA, enabled=True, **options).request("fixture", 15)
+        self.cli.cli.unlink()
+        fresh = CodexTransport(self.cli.cli, fake.SCHEMA, **options)
+        fresh.verify(reply.receipt, digest(reply.receipt), "fixture", 15, reply.proposal)
+        self.assertEqual(len(self.cli.trace.read_text().splitlines()), 1)
 
     def test_missing_or_changed_identity_never_succeeds(self):
         for key in fake.IDENTITY:
