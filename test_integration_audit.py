@@ -274,7 +274,11 @@ class InvestigationAudit(unittest.TestCase):
                 grants[action] = session
                 if request["kind"] == "tool":
                     self.assertIn(request["payload"]["op"], ("raw", "stack") if job["tools"] else ("raw",))
-                    measurements.append(record["receipt"]["result"])
+                    observation = record["receipt"]["result"]
+                    raw = request["payload"]["op"] == "raw"
+                    self.assertEqual("pixels" in observation, raw)
+                    self.assertEqual("samples" in observation, not raw)
+                    measurements.append(observation)
                 if request["kind"] not in ("provider", "retry"):
                     continue
                 view = request["payload"]
@@ -327,6 +331,7 @@ class InvestigationAudit(unittest.TestCase):
         with patch("subprocess.Popen", side_effect=AssertionError("unexpected child")), \
                 patch.object(self.provider, "turn", side_effect=AssertionError("unexpected planner")), \
                 patch("project.perform", side_effect=AssertionError("unexpected workspace dispatch")), \
+                patch.object(self.fields, "windows", side_effect=AssertionError("raw worker")), \
                 patch.object(self.fields, "observe", side_effect=AssertionError("unexpected worker")):
             for mode in ("verify", "resume", "verify", "resume"):
                 self.assertEqual(self.execute(mode=mode), report)

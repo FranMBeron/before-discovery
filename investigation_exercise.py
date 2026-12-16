@@ -49,6 +49,11 @@ def _check_trial(job, journal, trial, calls):
             if (payload["op"] == "stack" and not job["tools"]
                     or ("plan" in payload) != (job["arm"] == "C")):
                 raise ValueError("unauthorized tool or plan")
+            if row["stage"] == "settled":
+                observation = row["receipt"]["result"]
+                if (("pixels" in observation) != (payload["op"] == "raw")
+                        or ("samples" in observation) != (payload["op"] == "stack")):
+                    raise ValueError("raw route received a computed measurement")
         if row["stage"] == "claimed":
             if not trial["pending"] or row["receipt"] is not None:
                 raise ValueError("lost claim was treated as settled")
@@ -69,6 +74,7 @@ def _audit(path, pin, seed, faulted, deps):
     reports = []
     with patch.object(subprocess, "Popen", side_effect=AssertionError("redispatch")), \
             patch.object(transport.Fixture, "turn", side_effect=AssertionError("provider invoked")), \
+            patch.object(synthetic_fields, "windows", side_effect=AssertionError("raw worker invoked")), \
             patch.object(synthetic_fields, "observe", side_effect=AssertionError("tool invoked")), \
             patch.object(project, "perform", side_effect=AssertionError("project invoked")):
         for mode in ("verify", "resume", "resume", "verify"):

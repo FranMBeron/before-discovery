@@ -114,16 +114,16 @@ class InvestigationTests(unittest.TestCase):
     def test_bounded_context_keeps_complete_observations_and_citation_targets(self):
         slot = Investigation(Dependencies(), self.protocol, self.job, self.raw, LIMITS, self.root)
         for start in range(-12, -12 + MAX_STEPS - 1):
-            slot.samples.append(synthetic_fields.replay(
+            slot.observations.append(synthetic_fields.replay(
                 self.raw, dict(op="raw", start=start, stop=12, stride=1)))
         slot.spec = dict(slot.spec, max_prompt_bytes=10000)
-        before = deepcopy(slot.samples)
+        before = deepcopy(slot.observations)
         view = slot._context(LIMITS)
         self.assertLessEqual(len(json.dumps(view, separators=(",", ":")).encode()),
                              slot.spec["max_prompt_bytes"])
         self.assertTrue(0 < len(view["observations"]) < len(before))
         self.assertEqual(view["observations"], before[-len(view["observations"]):])
-        self.assertEqual(slot.samples, before)
+        self.assertEqual(slot.observations, before)
 
     def test_restore_invalidates_test_even_when_restoring_the_same_files(self):
         rows = [dict(op="edit", result=dict(digest="a")),

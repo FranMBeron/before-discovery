@@ -28,15 +28,16 @@ def schema(tools):
     """Common task definition. The registered tool is optional for B and C."""
     if type(tools) is not bool:
         raise ValueError("expected tool permission")
-    scan = ("Integer start, stop (inclusive, within bounds), stride (1..25). "
-            "Samples report dx, flux in adu, uncertainty and usable frame count.")
-    ops = dict(raw="Trusted rectangle program over raw FITS pixels. " + scan,
+    scan = "Integer start, stop (inclusive, within bounds), stride (1..25). "
+    ops = dict(raw=scan + "Read raw 3x3 boxes by frame then displacement in row-major order. "
+                          "Includes background and BLANK metadata. Use the local array program.",
                submit="Integer value = target x shift in pixels, null = absent. "
                       "refs = distinct SHA-256 digests of measurement results. "
                       "Cite the submitted shift or, for absence, cover every "
                       "possible shift within one pixel.")
     if tools:
-        ops["stack"] = "field_stack.v1, inverse-variance coaddition. " + scan
+        ops["stack"] = scan + ("field_stack.v1, inverse-variance coaddition. Samples give dx, "
+                               "flux in adu, uncertainty and usable frame count.")
     return ops
 
 
@@ -217,6 +218,51 @@ def _request(decision):
 def _result(info, decision, samples):
     return dict(input_sha256=info["input_sha256"], start=decision["start"],
                 stop=decision["stop"], stride=decision["stride"], samples=list(samples))
+
+
+def windows(raw, decision):
+    """Expose bounded unprocessed cutouts from the common read-only input.
+
+    Return all requested pixels, including bad exposures and BLANKs. No
+    coaddition, calibration, weights, model prediction or detection metric.
+    """
+    grid = _request(decision)
+    if decision["op"] != "raw":
+        raise ValueError("raw input only")
+    info = public(raw)
+    h, w = info["shape"]
+    pixels = []
+    for i, frame in enumerate(info["frames"]):
+        center = (i*h + frame["y"])*w + frame["x"]
+        boxes = []
+        for dx in grid:
+            box = []
+            for y in (-1, 0, 1):
+                begin = _HEADER + 2*(center + dx + y*w - 1)
+                box.extend(unpack_from(">hhh", raw, begin))
+            boxes.append(box)
+        pixels.append(boxes)
+    return dict(input_sha256=info["input_sha256"], start=decision["start"], stop=decision["stop"],
+                stride=decision["stride"], pixels=pixels, background=_SKY, blank=_BLANK)
+
+
+def replay_windows(raw, decision):
+    """Reconstruct crops independently from the FITS array without worker calls."""
+    grid = _request(decision)
+    if decision["op"] != "raw":
+        raise ValueError("raw input only")
+    info = public(raw)
+    h, w = info["shape"]
+    cube = array("h")
+    cube.frombytes(raw[_HEADER:_HEADER+2*h*w*len(info["frames"])])
+    _swap(cube)
+    frames = []
+    for index, meta in enumerate(info["frames"]):
+        row = (index*h + meta["y"])*w + meta["x"]
+        frames.append([[cube[row + dx + y*w + x] for y in (-1, 0, 1) for x in (-1, 0, 1)]
+                       for dx in grid])
+    return dict(input_sha256=info["input_sha256"], start=decision["start"], stop=decision["stop"],
+                stride=decision["stride"], pixels=frames, background=_SKY, blank=_BLANK)
 
 
 def observe(raw, decision):

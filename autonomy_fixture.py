@@ -8,6 +8,7 @@ directory under isolated Python with the standard library only.
 from copy import deepcopy
 from hashlib import sha256
 import json
+from math import sqrt
 
 
 def _reference(observation):
@@ -50,11 +51,36 @@ def _snr(sample):
     return sample["flux"] / sample["uncertainty"]
 
 
+def _reduce(field, observation):
+    """Local arithmetic in the disposable participant, independent of the stack."""
+    if "pixels" not in observation:
+        return observation
+    grid = range(observation["start"], observation["stop"] + 1, observation["stride"])
+    result = {k: observation[k] for k in ("input_sha256", "start", "stop", "stride")}
+    samples = []
+    for index, dx in enumerate(grid):
+        count = weight = total = 0
+        for frame, boxes in zip(field["frames"], observation["pixels"]):
+            values = boxes[index]
+            if frame["quality"] or observation["blank"] in values:
+                continue
+            # Integer weights in this invented noise model avoid signed-zero
+            # and summation-order differences in independently cited values.
+            factor = 36 // int(frame["noise"])**2
+            weight += factor
+            total += (sum(values) - len(values)*observation["background"]) * factor
+            count += 1
+        samples.append(dict(dx=dx, count=count, flux=round(total/weight, 8) + 0.0,
+                            uncertainty=round(18/sqrt(weight), 8)))
+    return dict(result, samples=samples)
+
+
 def fixture(context, strategy="survey"):
     """One response derived from observations, diagnostics and remaining turns."""
     if strategy not in ("survey", "partition"):
         raise ValueError("unknown offline strategy")
-    scans = context["observations"]
+    scans = [_reduce(context["field"], row) for row in context["observations"]]
+    context = dict(context, observations=scans)
     refs = list(dict.fromkeys(map(_reference, scans)))
     allowance = context["remaining"]
     if allowance < 2 and not scans:

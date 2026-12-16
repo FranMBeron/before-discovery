@@ -102,6 +102,33 @@ class FieldTests(unittest.TestCase):
                         self.assertEqual(bool(np.nanmax(frame[y]) > hdus[0].header["BKG"] + 25),
                                          key["dx"] is not None)
 
+    def test_raw_windows_have_pixels_only_and_reproduce_blind_citations(self):
+        from autonomy_fixture import _reduce
+        for block in range(6):
+            raw, _ = fields.generate(243819, block)
+            info = fields.public(raw)
+            for stride in (1, 2, 5, 25):
+                request = dict(FULL, stride=stride)
+                with patch.object(fields, "_rectangle", side_effect=AssertionError), \
+                        patch.object(fields, "_stack", side_effect=AssertionError):
+                    crop = fields.windows(raw, request)
+                self.assertEqual(set(crop), {"input_sha256", "start", "stop", "stride",
+                                             "pixels", "background", "blank"})
+                self.assertEqual(len(crop["pixels"]), len(info["frames"]))
+                self.assertTrue(all(len(box) == 9 for frame in crop["pixels"] for box in frame))
+                self.assertLess(len(json.dumps(crop)), 16384)
+                with patch.object(fields, "windows", side_effect=AssertionError):
+                    self.assertEqual(crop, fields.replay_windows(raw, request))
+                    expected = fields.replay(raw, request)
+                self.assertEqual(fields.digest(_reduce(info, crop)), fields.digest(expected))
+                if stride == 1:
+                    self.assertTrue(any(crop["blank"] in box for f in crop["pixels"] for box in f))
+            for read in (fields.windows, fields.replay_windows):
+                with self.assertRaises(ValueError):
+                    read(raw, dict(FULL, op="stack"))
+                with self.assertRaises(ValueError):
+                    read(raw, dict(FULL, stride=False))
+
     def test_changed_header_pixels_padding_and_cross_field_keys_fail(self):
         raw, key = fields.generate(4507, 0)
         for invalid in (None, b"", raw[:2880], raw[:-1], raw + bytes(2880),

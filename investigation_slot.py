@@ -45,6 +45,7 @@ class Investigation:
         self.session = job["session"]
         self.scenario = job["scenario"] if job["scenario"] in PROVIDER_CASES else None
         self.history, self.samples, self.charges = [], [], []
+        self.observations = []
         self.ready = False
         self.status = self.submission = self.decision = self.retry = self.project = None
         self.memory = None
@@ -63,7 +64,7 @@ class Investigation:
         if self.harness:
             view["memory"] = autonomy.context(self.memory, remaining)
         # All earlier evidence remains citable by hash outside this recency window.
-        for observation in reversed(self.samples):
+        for observation in reversed(self.observations):
             view["observations"].insert(0, observation)
             if _size(view) > self.spec["max_prompt_bytes"]:
                 view["observations"].pop(0)
@@ -144,7 +145,9 @@ class Investigation:
         if kind == "coding":
             return self.deps.workspace.perform(self.home, self.raw, payload, self.project, cancel)
         if kind == "tool":
-            return self.deps.mission.observe(self.raw, _measurement(payload))
+            mission = self.deps.mission
+            worker = mission.windows if payload["op"] == "raw" else mission.observe
+            return worker(self.raw, _measurement(payload))
         return dict(accepted=True)
 
     def logical(self, request, result):
@@ -184,8 +187,15 @@ class Investigation:
                 self.project = result
             elif kind == "tool":
                 # Independently remeasure even on failed or abandoned trials.
-                same(result, self.deps.mission.replay(self.raw, _measurement(payload)))
-                self.samples.append(result)
+                decision = _measurement(payload)
+                mission = self.deps.mission
+                evidence = mission.replay(self.raw, decision)
+                expected = mission.replay_windows(self.raw, decision) if op == "raw" else evidence
+                same(result, expected)
+                # Scoring receives only canonical measurements. A participant
+                # that chose the raw route receives pixels and computes its own.
+                self.samples.append(evidence)
+                self.observations.append(result)
             else:
                 same(result, dict(accepted=True))
             self.history.append(dict(op=op, result=result))
@@ -194,7 +204,7 @@ class Investigation:
             if op == "submit":
                 self.submission = payload
             if self.harness:
-                self.memory = autonomy.advance(self.memory, payload, result if kind == "tool" else None)
+                self.memory = autonomy.advance(self.memory, payload, evidence if kind == "tool" else None)
                 if self.memory["status"] != "active":
                     self.status = self.memory["status"]
             if not self.status and len(self.history) >= MAX_STEPS:
