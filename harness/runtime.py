@@ -34,7 +34,8 @@ class Runtime:
         self._input = registry.input_sha256
         self._policy = policy
         self._limit = token_limit
-        binding = digest(["runtime-v1", protocol_sha256, asdict(policy)])
+        binding = digest(["runtime-v2", protocol_sha256, asdict(policy)])
+        self._origin = digest([trial_id, binding, self._input, token_limit])
         factory = TrialStore.resume if resume else TrialStore.create
         self._store = factory(path, trial_id, binding, self._input, token_limit)
         self._restore()
@@ -44,6 +45,7 @@ class Runtime:
             raise ValueError("registered inputs changed during trial")
 
     def _restore(self):
+        self._history = self._origin
         self._memory = Memory(self._trial)
         self._step = 0
         self._plan = None
@@ -61,6 +63,7 @@ class Runtime:
                 break
             remaining -= row["used"]
             self._apply(request, row["receipt"], remaining)
+            self._history = digest([self._history, row])
         if self._status == "ready" and self._next(remaining) is None:
             self._status = "budget_exhausted"
 
@@ -94,7 +97,9 @@ class Runtime:
             payload = deepcopy(self._plan)
         if remaining < cost:
             return None
-        return Request(ActionId(self._trial, f"{kind}-{self._step}"), kind, payload, cost)
+        fingerprint = digest([self._history, kind, self._step, payload, cost])
+        action = ActionId(self._trial, f"{kind}-{self._step}-{fingerprint}")
+        return Request(action, kind, payload, cost)
 
     def reserve_next(self) -> Optional[Request]:
         self._check_input()
@@ -105,7 +110,7 @@ class Runtime:
         return None
 
     def _apply(self, request, receipt, remaining):
-        key = request.action.key
+        key = f"{request.kind}-{self._step}"
         if type(receipt) is not dict:
             raise ValueError("expected a receipt")
         failed = receipt.keys() == {"failed"} and receipt["failed"] is True
@@ -148,13 +153,18 @@ class Runtime:
         self._check_input()
         if type(action) is not ActionId or not action.key.startswith("plan-"):
             raise ValueError("expected a planning request")
-        check_json(proposal)
-        for row in self._store.records:
+        rows = self._store.records
+        try:
+            check_json(proposal)
+        except ValueError:
+            # There is no JSON receipt to hash, but transport failures still cost tokens.
+            return self.reconcile(action, used, {"failed": True})
+        for row in rows:
             if row["key"] == action.key and row["receipt"] is not None:
                 retry = ({"rejected_sha256": digest(proposal)} if "rejected_sha256" in row["receipt"]
                          else {"proposal": proposal})
                 return self._store.close(action, used, retry)
-        if self.status != "pending" or action.key != f"plan-{self._step}":
+        if self.status != "pending" or action.key != rows[-1]["key"]:
             raise ValueError("no matching pending planning request")
         if type(used) is not int or not 0 <= used <= self._store.reserved:
             raise ValueError("invalid planning usage")

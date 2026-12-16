@@ -124,3 +124,30 @@ class RuntimeTests(unittest.TestCase):
         self.assertFalse(self.resume().submit(request.action, 2, {"unknown": 1}))
         with self.assertRaises(ValueError):
             self.resume().submit(request.action, 2, {"unknown": 2})
+
+    def test_reused_trial_name_cannot_mix_protocol_input_or_tool_requests(self):
+        foreign = Runtime(self.path.with_suffix(".other"), "local", digest("another"),
+                          self.tools, 12, self.args[-1])
+        wrong = foreign.reserve_next()
+        correct = self.runtime.reserve_next()
+        with self.assertRaises(ValueError):
+            self.runtime.submit(wrong.action, 2, self.plan)
+        self.runtime.submit(correct.action, 2, self.plan)
+        current = self.runtime.reserve_next()
+        other = Runtime(self.path.with_suffix(".diff"), *self.args[1:])
+        other_work = self.plan_once(other, dict(self.plan, prediction=6))
+        changed = SyntheticTools({"samples": [8, 0], "controls": [1, -1]})
+        another = Runtime(self.path.with_suffix(".inputs"), *self.args[1:3], changed, *self.args[4:])
+        inputs_work = self.plan_once(another, dict(self.plan, arguments={
+            "index": 0, "input_sha256": changed.input_sha256}))
+        for request in (other_work, inputs_work):
+            with self.assertRaises(ValueError):
+                self.runtime.reconcile(request.action, 1, {"result": {"value": 8, "control": 0}})
+        self.assertEqual(self.resume().status, "pending")
+        self.runtime.reconcile(current.action, 1, {"result": {"value": 7, "control": 0}})
+
+    def test_non_json_provider_failure_still_charges_known_usage(self):
+        request = self.runtime.reserve_next()
+        self.runtime.submit(request.action, 2, {"bad": float("nan")})
+        self.assertEqual(self.resume().status, "failed")
+        self.assertEqual(self.resume().remaining, 10)
