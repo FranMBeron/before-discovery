@@ -103,7 +103,7 @@ class BlindMissionTests(unittest.TestCase):
             self.assertIsNone(report["false_positives"])
 
     def test_misleading_claim_is_retained_even_when_pixels_replay(self):
-        for block, dx, category in ((0, 0, "FN"), (2, -4, "FP")):
+        for block, dx, category in ((0, 0, "FN"), (2, -4, "FP"), (0, -4, "FP")):
             raw, key = generate(101, block)
             rows, answer = packet(raw, "raw", dx)
             report = score(raw, key, rows, answer)

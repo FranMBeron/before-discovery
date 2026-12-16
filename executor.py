@@ -115,7 +115,8 @@ def _report(deps, manifest, scenes, slots, journals):
         outcome = journal.outcome
         status = outcome["status"]
         omission = job["scenario"] if job["scenario"] in ("missing_result", "missing_replay") else None
-        score = assess(deps.mission, raw, truth, slot.samples, slot.submission, tests, status, omission)
+        score = assess(deps.mission, raw, truth, slot.samples, slot.submission, [row for row in slot.history
+                       if row["op"] in ("edit", "test")], status, omission)
         elapsed = outcome["observed"]["wall_seconds"]
         rows.append(dict(**score, block=job["block"], arm=job["arm"], session=job["session"],
                          observed=outcome["observed"], pending=status == "pending",

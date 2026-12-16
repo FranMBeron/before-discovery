@@ -205,10 +205,11 @@ def score(raw, truth, observations, decision):
     alarms = report["control_false_positives"]
     replay = report["replay_success"] if consistent else False
     claim = ("T" if planted == bool(dx) else "F") + ("P" if dx else "N")
+    localized = ("FP" if dx and dx != truth["dx"] else claim)
     return dict(passed=not failures, failures=failures, replay_success=replay,
-                classification=claim if replay else None, submitted_classification=claim,
+                classification=localized if replay else None, submitted_classification=claim,
                 validated_detections=int(not failures and planted),
-                false_positives=None if alarms is None else alarms + int(bool(dx) and not planted),
+                false_positives=None if alarms is None else alarms + int(localized == "FP"),
                 control_false_positives=alarms, usable_offsets=report["usable_offsets"],
                 median_recovery=report["median_recovery"], injections=len(report["injections"]),
                 centroid_error=report["centroid_error"],

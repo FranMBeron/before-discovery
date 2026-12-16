@@ -119,3 +119,13 @@ class TrialTests(unittest.TestCase):
                              dict(op="stack", value=0, cmd="unexpected")):
                 with self.assertRaises(ValueError):
                     policy.validate(decision, capabilities)
+
+    def test_score_requires_a_pass_on_the_last_edited_policy(self):
+        from executor_report import calibrated
+        rows = [dict(op="edit", result=dict(digest="correct")),
+                dict(op="test", result=dict(digest="correct", passed=True))]
+        self.assertTrue(calibrated(rows))
+        rows.append(dict(op="edit", result=dict(digest="different")))
+        self.assertFalse(calibrated(rows))
+        rows.append(rows[1])
+        self.assertFalse(calibrated(rows))

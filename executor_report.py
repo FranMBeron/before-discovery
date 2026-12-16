@@ -3,6 +3,20 @@ from statistics import stdev
 from math import sqrt
 
 
+def calibrated(history):
+    """Any later edit invalidates the preceding calibration test."""
+    current = None
+    passed = False
+    for row in history:
+        result = row["result"]
+        if row["op"] == "edit":
+            current = result["digest"]
+            passed = False
+        elif row["op"] == "test":
+            passed = current == result["digest"] and result["passed"] is True
+    return passed
+
+
 def assess(mission, raw, truth, observations, submission, coding, status, omission):
     """No arm, session, planner context, policy or worker access."""
     reason = None
@@ -17,7 +31,7 @@ def assess(mission, raw, truth, observations, submission, coding, status, omissi
         score = mission.score(raw, truth, observations, submission)
         if not score["passed"] or score["replay_success"] is not True:
             reason = "failed_checks"
-        elif coding != [False, True]:
+        elif not calibrated(coding):
             reason = "failed_calibration"
     return dict(success=reason is None, reason=reason, verdict=score)
 
