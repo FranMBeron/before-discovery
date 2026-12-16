@@ -126,14 +126,18 @@ def _parse(output, matches, max_tokens):
     if output.count(b"\n") > 32:
         raise ValueError("too many events")
     rows = [_object(line.decode("utf-8")) for line in output.split(b"\n") if line.strip()]
-    sequence = ["thread.started", "turn.started"] + ["item.completed"] * (len(rows) - 3)
-    if len(rows) < 4 or [r["type"] for r in rows] != sequence + ["turn.completed"]:
+    kinds = [r["type"] for r in rows]
+    if (len(rows) < 3 or kinds[:2] != ["thread.started", "turn.started"]
+            or kinds[-1] != "turn.completed"
+            or any(kind not in ("item.started", "item.completed") for kind in kinds[2:-1])):
         raise ValueError("unexpected event sequence")
     usage = _usage(rows[-1].get("usage"))
     observed = dict.fromkeys(_REQUESTED)
     fields = {"thread.started": {"thread_id"}, "turn.started": set(),
               "item.completed": {"item"}, "turn.completed": {"usage"}}
     for row in rows:
+        if row["type"] not in fields:
+            raise CodexError("unexpected item event", observed, usage)
         if row.keys() - fields[row["type"]] - {"type"} - _REQUESTED.keys():
             raise CodexError("unexpected event metadata", observed, usage)
         for key, expected in _REQUESTED.items():
@@ -142,6 +146,8 @@ def _parse(output, matches, max_tokens):
                     observed[key] = None
                     raise CodexError("provider or model setting mismatch", observed, usage)
                 observed[key] = row[key]
+    if len(rows) == 3:
+        raise CodexError("missing structured answer", observed, usage)
     if None in observed.values():
         raise CodexError("unverified model settings", observed, usage)
     if None in (usage["input_tokens"], usage["output_tokens"]):
@@ -208,13 +214,16 @@ def _exchange(proc, context, deadline, cancel, max_bytes):
                     raise CodexError("output limit exceeded")
                 if pipe is proc.stdout:
                     output.extend(chunk)
+    return bytes(output), diagnostic
+
+
+def _wait(proc, deadline, cancel):
     while proc.poll() is None:
         try:
             proc.wait(timeout=_check(deadline, cancel))
         except subprocess.TimeoutExpired:
             continue
     _check(deadline, cancel)
-    return bytes(output), diagnostic
 
 
 class CodexTransport:
@@ -274,6 +283,13 @@ class CodexTransport:
                     try:
                         output, diagnostic = _exchange(proc, context.encode("utf-8"), deadline,
                                                        self.cancel, self.max_bytes)
+                        # Both streams reached EOF. Preserve the completed
+                        # receipt even when the process then fails to exit.
+                        aborted = None
+                        try:
+                            _wait(proc, deadline, self.cancel)
+                        except CodexError as error:
+                            aborted = str(error)
                     finally:
                         # The leader may have exited while descendants hold pipes.
                         try:
@@ -281,11 +297,12 @@ class CodexTransport:
                         except ProcessLookupError:
                             pass
             reply = _parse(output, self.matches, max_tokens)
+            if aborted:
+                raise CodexError(aborted, reply.observed, reply.usage)
             if proc.returncode:
                 raise CodexError("CLI failed", reply.observed, reply.usage)
             if diagnostic:
                 raise CodexError("unexpected CLI diagnostic", reply.observed, reply.usage)
-            _check(deadline, self.cancel)
             return reply
         except (OSError, ValueError, TypeError, KeyError, RecursionError):
             # Do not expose process output, argument values or parser excerpts.
