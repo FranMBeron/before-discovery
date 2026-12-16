@@ -1,3 +1,16 @@
+# Offline autonomy sprint · 2026-12-16 · 18:14:11 ART · harness-abc 624007e
+
+This window supersedes all earlier deadlines. Verification and handoff only
+from 19:32:11. Hard stop 19:44:11 ART. Eight native participants confirmed
+running simultaneously. All development uses disposable synthetic inputs.
+
+| Gate | Status | Agents and revision | Commands and evidence | Gap |
+|---|---|---|---|---|
+| 1–3 | PARTIAL | autonomy, workspace, transport at 624007e | Required design and handoff read. Public context and CLI contract agreed | Exercise multiple strategies, project revisions and faults |
+| 4–6 | PARTIAL | deployment, fits, statistics at 624007e | Checked existing manifest and assignment interfaces | Connect simulated Linux observations, held-out fields and frozen analysis |
+| 7–8 | PASS | audit and integrator at 624007e | Tracked diff clean. Baselines before source edits, `python3 -m unittest -v` 439 in 127.783s, 42 optional skips. `.venv/bin/python -m unittest -v` 439 passed in 148.094s | Baseline only. Reject pre-created future homes before any claim. Integrate, rotate review and export twice |
+| Server | BLOCKED | All | No external activity | Independent build, enforcement, model and budget verification, external custody and separate authorization remain outstanding |
+
 # A/B/C executor handoff · 2026-12-16 · 18:06 ART
 
 | Gate | Status | Agents and local revisions | Command and observed evidence | Boundary and next step |
