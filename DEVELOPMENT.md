@@ -1,3 +1,41 @@
+# Offline acceptance · 2026-12-16 ART
+
+Base `83e7ee2` with `7fed475` criteria. Local work only. Final integration from 13:35:25 and hard stop at 13:45:25. On resume check the clock, branch, changes and log before continuing. Historical instructions below do not apply.
+
+| Gate | Status | ART | Commit | Reproduce | Evidence | Risk and next action |
+|---|---|---|---|---|---|---|
+| 0 | PASS | 12:23:13 | 893673a 92b379d | test_offline_replay test_evaluator test_simulation | 22 pass incl. forged arm traces | Unsigned records, repeat in clean copies |
+| 1 | PARTIAL | 12:22:01 | 631871f 8a49b11 | test_domain test_sky_task test_runtime | Structured result and unit checks pass | Audit and recovery integration pending |
+| 2 | PASS | 12:24:30 | edf95a4 fca915c | test_codex_transport | 14 fake CLI checks including six audit regressions | Live disabled, actual metadata and account untested |
+| 3 | PARTIAL | 12:26:10 | 170f648 | test_adaptive test_checkpoint test_runtime test_sky_task test_recovery | 30 pass, ±4 offsets, empty, limits, stale claim | Independent interruption review pending |
+| 4 | PASS | 12:26:02 | 863b74e 065b8ea aab94e2 | test_synthetic_sky test_synthetic_fits | 18 guarded passes, masked stacks and independent WCS | Toy noise and integer shifts, clean repeat pending |
+| 5 | PARTIAL | 12:26:02 | 7fed475 | test_controller | Controller under audit, 4 initial tests | Bind report and C state, count attempts |
+| 6 | OPEN | 12:17:07 | 7fed475 | python3 -S -m unittest -v | 111 baseline, 2 skipped | Cross-review and two clean exports pending |
+
+## Block 2 journal
+
+- 12:26:10 · Prepared work can be claimed once. A claimed action with unknown outcome still requires the original receipt. Early exit on missing context prevents repeating attempts.
+
+- 12:26:02 · Transport reviewer found invalid projections and overflow. Fixed and reran with networking disabled. Astro reviewer identified missing process receipt checks for the controller.
+
+- 12:24:30 · Astro reviewer caught blank IDs, zero usage and stderr conflicts. Transport reviewer found domain implementation, reference scoping, partial context, and numeric corner cases. Regression fixes in progress.
+
+- 12:23:13 · Independent reviewer tested each single loss, all arms absent separately and 132 malformed placeholders. Reproduced forged traces for all three arms, corrected and retested.
+
+- 12:22:40 · Local help only. No real provider. Replay reviewer reproduced a capability event swap on A. Correct before acceptance.
+
+- 12:22:01 · Transport owner now reviews domain drift and sky inputs. The generic runtime stores validated predictions via deterministic JSON. Hidden generation labels are never sent to the planner.
+
+- 12:21:45 · Astro fixed repeated rounded positions and nonpositive noise. Guarded environment sets data.conf.allow_internet and iers.conf.auto_download to False before test imports. Astro reviewer now challenging replay and fake transport.
+
+- 12:19:10 · Runtime v4 moves integer prediction and result checks to the paired fixture. Runtime rejects old bindings. Concrete adapters pin source digests, while trusted generic registry callers must supply the implementation digest.
+
+- 12:17:47 · Regenerated missing scores via aggregate and compared entire saved summary. Missing rows preserve denominators. Reproduced baseline failure first.
+
+- 12:17:07 · All test module names in the table use python3 -S -m unittest -v unless otherwise noted. Three independent native agent slots active. No real workloads.
+
+---
+
 # Offline engineering log
 
 All times ART (UTC−03). Synthetic software checks only. Never launch a trial
