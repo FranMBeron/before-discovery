@@ -4,15 +4,231 @@ Base `83e7ee2` with `7fed475` criteria. Local work only. Final integration from 
 
 | Gate | Status | ART | Commit | Reproduce | Evidence | Risk and next action |
 |---|---|---|---|---|---|---|
-| 0 | PASS | 12:23:13 | 893673a 92b379d | test_offline_replay test_evaluator test_simulation | 22 pass incl. forged arm traces | Unsigned records, repeat in clean copies |
-| 1 | PASS | 12:41:34 | 631871f 8a49b11 47a1e06 fd9190e | test_binding_faults test_domain test_runtime test_recovery | Protected action arguments, typed domain and application methods, validated handler signatures | Trusted execution instrumentation, closure and dependency pins remain external |
-| 2 | PASS | 12:39:57 | edf95a4 fca915c 2cb6e05 6988566 e51a8b5 | test_transport_receipts test_codex_transport test_codex_runtime | 24 fake checks including cancellation during schema validation and closed stdout | Default disabled. Unknown usage needs reconciliation. No live verification |
-| 3 | PASS | 12:29:21 | 170f648 649a8b7 | test_dispatch_faults test_adaptive test_recovery test_runtime test_checkpoint test_harness | 38 pass including atomic replace failures and competing claims | Claimed work with no receipt must stay pending |
-| 4 | PASS | 12:35:43 | 863b74e 065b8ea aab94e2 3ad4044 8c738c1 | test_sky_pipeline test_synthetic_sky test_synthetic_fits | 23 guarded passes independently repeated from clean 8c738c1 | Toy noise, integer shifts. Check final integrated export |
-| 5 | PASS | 12:42:10 | 9c810c1 b68bf6f 3a21e46 5164066 fd9190e dae524d | test_measured_faults test_measured_replay test_controller_boundary test_controller_faults test_controller | 25 pass, including post-receipt cleanup failure, duplicate C state and rebuilt false metrics | Arithmetic checked. Extend to identical generated scene inputs. No OS isolation |
-| 6 | PARTIAL | 12:38:55 | d5fab4f | python3 -B -S verify_offline.py --science --seed 13 | 198 tests, 10 standard skips, zero guarded skips, 18 workers, demo replay | Verifier tested. Repeat twice after recovery and transport corrections |
+| 0 | PASS | 12:50:30 | 893673a 92b379d | test_offline_replay test_evaluator test_simulation | 22 pass and 320 mixed missing-result patterns across five seeds | Unsigned records. Use the stress check below to reproduce |
+| 1 | PASS | 12:51:05 | 631871f 8a49b11 47a1e06 fd9190e | test_binding_faults test_domain test_runtime test_recovery | 27 tests covering protected arguments, domain drift and handler signatures | Freeze closures, dependencies and trusted instrumentation before reuse |
+| 2 | PASS | 12:54:54 | edf95a4 fca915c 2cb6e05 6988566 e51a8b5 c2e1c1a | test_transport_abort test_transport_receipts test_codex_transport test_codex_runtime | 27 pass including pre-spawn cancellation, stdout EOF and stderr overflow | Fake planner only. Keep disabled until revision, settings and hard limits can be verified |
+| 3 | PASS | 12:51:42 | 170f648 649a8b7 fd9190e b938d5c | test_runtime test_planning test_adaptive test_dispatch_faults test_domain test_recovery | 36 pass plus 48 trials, 212 actions restarted and reconciled twice | Unknown outcomes require the original receipt. See restart stress check |
+| 4 | PASS | 12:51:05 | 863b74e 065b8ea aab94e2 3ad4044 8c738c1 2e9d060 | test_sky_worker test_sky_pipeline test_synthetic_sky test_synthetic_fits | 29 guarded checks including control-positive and noisy scenes | Toy noise model. Validate additional geometry independently before extending |
+| 5 | PASS | 12:51:05 | 9c810c1 b68bf6f 3a21e46 5164066 fd9190e dae524d 26f5005 fc5eeda 3f4b91e | test_measured_faults test_measured_replay test_measured_sky test_controller test_controller_faults test_controller_boundary | 31 pass including cross-slot mutations, partial output and rehashed C state | Shared OS user. Require external isolation and hard caps before any future campaign |
+| 6 | PASS | 12:54:54 | 3f4b91e | python3 -B -S verify_offline.py --science --seed 101 and repeat with --seed 202 | Two identical 72-source manifests. Each ran 230 tests twice, 10 standard skips and zero guarded skips. Three independent reviewers completed | Offline acceptance only. Repeat both exports after Python changes. No launch authorized |
+
+## Reproduce this block
+
+The table's module lists are arguments to `python3 -B -S -m unittest -v`.
+Use the guarded commands below for full coverage including FITS and geometry.
+The script requires a local POSIX checkout, Git and Python 3.9 or later.
+The optional pass uses the existing `.venv/bin/python` with NumPy and Astropy.
+No dependency installation, credentials or network access are needed.
+
+```sh
+git branch --show-current
+git rev-parse HEAD
+git diff --check 7fed475 HEAD
+python3 -B -S verify_offline.py --science --seed 101
+python3 -B -S verify_offline.py --science --seed 202
+```
+
+Each invocation reads regular Python blobs from the committed root and
+`harness/` only. It verifies its own bytes, prints a reproducible source manifest
+hash and runs in a new temporary directory without repository history. A
+documentation-only commit changes the revision but not the Python manifest.
+The standard pass disables site packages. The optional pass disables Astropy
+internet access and automatic IERS downloads before discovery. A Python audit
+hook rejects network operations in the verification interpreter. This is a
+regression guard, not an operating-system sandbox. All child executables are
+trusted local fixtures. Omit `--science` if no local dependencies exist.
+Use `-v` to see individual tests.
+
+The script also checks the canonical benchmark preview against the requested
+seed, runs the offline demo and replay at a new temporary report path, verifies
+the arithmetic simulation, and verifies two measured cycles. The extra image
+cycle uses an injection on odd seeds and an empty field on even seeds. Both
+conditions also run inside the suite. No reports survive cleanup. Times and
+session IDs are deliberately different between exports.
+
+## What the checks establish
+
+- **Replay.** `offline_replay.verify_cycle` drops only missing placeholders before
+  reaggregation, compares the entire summary and checks capabilities against
+  the scripted schedule. The result denominator is always 18. A missing arm
+  or cycle cannot turn into an observed zero-cost attempt.
+- **Contract and dispatch.** C accepts trusted, named Python implementations.
+  Domain, method, handler, input, policy and protocol identities bind a
+  checkpoint. Freeze imported dependencies, closure configuration and any
+  execution instrumentation separately. Old bindings are incompatible.
+  A prepared action is claimable once. After a claim, a lost acknowledgment
+  requires the original action and receipt. A crash after claiming but before
+  external execution cannot be distinguished from a lost result. There is no
+  blind retry, cost reset, or authenticated rollback protection.
+- **Planner.** `codex_transport.py` is an opt-in single-turn structured planner.
+  It is separate from a coding agent. Only local help was inspected for CLI
+  options. Tests use disposable executables with invented JSONL and empty
+  homes. No local workflow enables this transport. The separate legacy demo's
+  optional OpenAI path is never selected by these checks. Actual authentication,
+  supported configuration keys, resolved revision, observed settings and
+  usage remain unverified. Missing identity blocks a proposal. Unknown cost
+  stays reserved. The token check is post hoc and cannot enforce a live cap.
+- **Adaptive fixture.** `sky_task.drive` uses an invented deterministic policy.
+  A failed nominal prediction leads to two neighboring measurements and a
+  choice based on their signal-to-noise ratios. Incomplete coverage, lost
+  context or insufficient evidence can lead to abstention. This exercise is
+  separate from the fixed two-measurement process check.
+- **Image operations.** `project.v1`, `mask.v1`, `background.v1` and `stack.v1`
+  run on generated pixels with supplied directions and times. Tests compare
+  the tangent projection to local Astropy WCS, preserve pixel types through
+  temporary FITS files, and check masked median/MAD subtraction, integer
+  shifts and 3×3 aperture sums. Flux and uncertainty are in ADU. Their ratio
+  is dimensionless. The noise estimate excludes photon statistics and
+  covariance from the fitted background. Thresholds are fixture constants.
+- **External controller.** `measured_cycle` and `measured_sky_cycle` launch
+  trusted serial workers under isolated Python interpreters, distinct homes,
+  caches and workspaces, minimal environments and per-arm code allowlists.
+  Each receives the same raw task input through an unlinked read-only file
+  descriptor. A performs direct calculations. B and C use identical tools.
+  C additionally records its own validated decisions and costs. The image
+  oracle recomputes flux and uncertainty from the generator's fixed pixel
+  centers. It holds the injection label separately. Both sample positions
+  are mandatory even if the control is positive.
+- **Accounting.** The controller reports monotonic elapsed seconds, its own
+  thread CPU and per-child user plus system CPU from `wait4`. Shared setup is
+  separate. The observer counts one launched process attempt per assignment,
+  including failed workers. The image script makes two internal mock calls
+  (four simulated tokens), the arithmetic script one (two simulated tokens).
+  No real provider consumption is inferred. C requires one additional token
+  of reservation headroom for a zero-use local tool. Wall time is bounded at
+  collection and rechecked after cleanup. CPU overruns are checked afterward.
+  Memory, GPU, data volume, actual token totals and monetary costs stay unknown.
+  A valid fixture report therefore cannot count as verified completion.
+- **Trust.** Measured replay rebuilds blinded scoring, event summaries and
+  paired denominators without invoking a worker or provider. It checks the
+  original C state commitment, not the deleted private checkpoint itself.
+  Hashes detect inconsistencies, not coordinated rewrites. Processes share an
+  OS user. Host filesystem and network isolation, enforceable resource caps,
+  a pinned live environment and external authorization remain prerequisites
+  for any future campaign. None of these checks authorizes a live run.
+
+## Additional missing-result stress check
+
+This optional check removes 0, 1, 3 or 6 results independently per arm.
+Each selection is a prefix of that arm's block order.
+
+```sh
+python3 -B -S - <<'PY'
+import itertools, json
+from benchmark import preview
+from simulation import simulate
+from evaluator import aggregate
+from offline_replay import verify_cycle
+count = 0
+for seed in (0, 7, 101, 202, 2**32-1):
+    jobs = preview(seed)["assignments"]
+    valid = simulate(seed)
+    for a, b, c in itertools.product((0,1,3,6), repeat=3):
+        lost = set()
+        for arm, n in zip("ABC",(a,b,c)):
+            lost.update(j["workspace"] for j in jobs if j["arm"] == arm and j["block"] < n)
+        scores = {r["workspace"]:{k:v for k,v in r.items() if k not in ("workspace","arm","block")}
+                  for r in valid["summary"]["trials"] if r["workspace"] not in lost}
+        saved = dict(valid, summary=aggregate(jobs,scores))
+        verify_cycle(json.loads(json.dumps(saved)), seed)
+        trials = saved["summary"]["trials"]
+        assert len(trials) == 18
+        assert {r["workspace"] for r in trials if r["success"] is False} == lost
+        count += 1
+print(count, "verified mixed omissions")
+PY
+```
+
+## Restart stress check
+
+This optional matrix rebuilds each trial after preparing, claiming and
+performing work. It delivers every receipt twice, then compares the full
+record sequence and final state with an uninterrupted reference.
+
+```sh
+python3 -B -S - <<'PY'
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from harness.planning import Policy
+from harness.runtime import Runtime
+from ledger import digest
+from sky_task import OffsetPlanner, SkyDomain, drive
+from synthetic_sky import make_scene, sky_tools
+
+def snapshot(r):
+    return (r.status, r.steps, r.remaining, r.stop_reason, r.context, r.result, r.records)
+
+actions = 0
+for seed in (0, 7, 17, 2**32 - 1):
+    for dx in (None, -4, 4, 0):
+        tools = sky_tools(make_scene(seed, flux=55., injected=dx is not None, dx=dx or 0))
+        planner = OffsetPlanner(tools.input_sha256)
+        for bound in (1, 512, 4096):
+            with TemporaryDirectory() as tmp:
+                def load(name='restart', resume=True):
+                    return Runtime(Path(tmp)/name, 'test', digest('policy'), tools, 32,
+                                   Policy(5, bound, 3), domain=SkyDomain(), resume=resume)
+                reference = load('direct', False)
+                drive(reference, planner)
+                r = load(resume=False)
+                while r.status == 'ready':
+                    assert r.prepare_next()
+                    r = load()
+                    request = r.claim_prepared()
+                    r = load()
+                    assert r.status == 'pending' and r.claim_prepared() is None
+                    p = request.payload
+                    if request.kind == 'plan':
+                        answer, cost = planner.propose(p['context'], request.tokens, completed=r.steps)
+                        call, args = 'submit', (request.action, cost, answer)
+                    else:
+                        answer = tools.execute(p['name'], p['arguments'])
+                        call, args = 'reconcile', (request.action, 0, {'result': answer})
+                    assert getattr(load(), call)(*args)
+                    assert not getattr(load(), call)(*args)
+                    actions += 1
+                    r = load()
+                assert snapshot(reference) == snapshot(r)
+print(48, 'restored trials', actions, 'individual actions')
+PY
+```
+
+## Independent engineering review
+
+Replay owned the missing-result fix and the process controller. Astro owned
+synthetic images and the worker. Transport owned the opt-in planner. The
+integrator owned domain contracts, C scheduling, the external image oracle,
+measured replay, verification and local commits. Cross-checks included Astro
+on replay integrity, process isolation, interrupted claims and CLI failures,
+Transport on implementation binding, cross-cycle contamination and measured
+images, and Replay on domain drift, synthetic metadata, CLI receipts, measured
+replay and the clean exporter. The journal records failures and retests.
 
 ## Block 2 journal
+
+- 12:54:54 · Clean check 2 at 3f4b91e matched the first 72-source manifest (139cb8e045b9f7ac136914712774b3679f60977d6fd5624688ace4abd1056978). Seed 202 arithmetic and empty-image checks had 18 workers each and zero verified outcomes. Image totals in seconds were 2.133 wall, 1.937 worker CPU and 0.166 controller CPU. The guarded and standard suites, preview, demo, replay and full diff check passed again. All gate reviews closed. No pending actions or active agents. Development ends here. Any future research requires separate direction from Fran.
+
+- 12:53:08 · Clean check 1 at 3f4b91e exported 72 sources, SHA-256 139cb8e045b9f7ac136914712774b3679f60977d6fd5624688ace4abd1056978. Python 3.9.6, Astropy 6.0.1 and NumPy 1.26.4. Both suites passed, demo replay matched. Seed 101 arithmetic and injected image checks had 18 workers each. Image totals in seconds were 2.172 wall, 1.964 worker CPU and 0.169 controller CPU. Zero verified outcomes as required.
+
+- 12:51:42 · Repeated 48 trials covering four seeds, four injection conditions and three byte bounds. Recreated state at each action boundary and redelivered all 212 receipts. Final records, balances and outputs matched uninterrupted references. All three independent agents completed their final reviews.
+
+- 12:51:05 · Replay reviewed the guide and demonstrated that duplicate state was rejected after rehashing the individual receipt as well. Strengthened the regression to assert the specific duplicate-state error. All four measured fault tests passed. Repeating both full clean verifications with that test included.
+
+- 12:50:30 · Replayed 320 combinations of mixed losses across seeds 0, 7, 101, 202 and 4294967295. Every missing assignment remained a failure. Transport rechecked the original three receipt swaps, Astro reran 29 cancellation and controller checks and rejected additional swaps across all three arms.
+
+- 12:49:39 · Added current, self-contained reproduction commands and a trust-boundary guide above the historical notes. Seed 101 is running against fc5eeda. Independent rechecks of the final receipt and cancellation fixes are in progress.
+
+- 12:49:24 · Transport demonstrated three cross-slot permutations that survived recomputation of the global checksum. Sessions now derive from a cycle nonce and unique slot. The controller records a separate per-slot hash of the accepted packet. The verifier rejects all three permutations. Reran 31 tests.
+
+- 12:49:10 · Astro reproduced five remaining CLI failure cases. Rechecked cancellation before process creation, preserved unambiguous completed usage across diagnostic overflow, and corrected the disposition on late invalid schema. All 27 planner checks passed. Earlier clean export 8069f3a passed 226 checks but preceded these final changes.
+
+- 12:46:05 · Verification now exercises measured arithmetic replay plus an injected scene on odd seeds or a control on even seeds. Started the first integrated export and checked the complete tracked change set for whitespace errors.
+
+- 12:45:51 · Integrated the same measured controller with generated scenes. A uses raw arrays and a direction-vector calculation. B and C use identical versioned tools. The controller replays the known pixel centers independently. Thirteen boundary and integration tests passed after the last metadata corrections.
+
+- 12:45:36 · Astro reproduced a control-positive early stop and nine cases of inconsistent validation before fixing them. Six worker tests passed. All nine issued synthetic process checks completed, including the control-positive scene. The maximum cross-implementation difference was below 1e-7.
+
+- 12:44:37 · Replay placed the injected signal on the control track and found C stopped before its nominal measurement. Added the explicit continue rule. It resolves the prediction and allows the next mandatory step within the same policy limits. Running measured image parity and recovery regressions.
 
 - 12:42:10 · Replay found a valid post-receipt crash that could not replay and six inconsistent snapshots that passed. Preserved the receipt and charges on cleanup failure, bound shared preparation, rejected reused C states and checked timing constraints against status.
 
