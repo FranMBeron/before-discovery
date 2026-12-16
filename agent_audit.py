@@ -12,10 +12,18 @@ from sky_check import decisions, reference
 def observe(row, protocol, limits):
     raw = replay(row["session"], protocol, limits, row["records"])
     observer = Observer(limits)
+    unresolved = bool(row["records"] and row["records"][-1]["claimed"]
+                      and row["records"][-1]["receipt"] is None)
     for event in raw["events"]:
+        if unresolved and event is raw["events"][-1]:
+            # The controller measured CPU, peak RSS and traffic through
+            # reaping even though the action itself has no usage receipt.
+            event["usage"] = dict(row["tail"], input_tokens=None, output_tokens=None,
+                                  cached_tokens=None, reasoning_tokens=None, cost=None)
+            event["elapsed"] = row["elapsed"]
         observer.record(**event)
-    # Charge remaining process exit and orchestration overhead through reaping.
-    observer.record("orchestration", row["elapsed"], usage=row["tail"])
+    if not unresolved:
+        observer.record("orchestration", row["elapsed"], usage=row["tail"])
     observer.record("finish", row["elapsed"], status=row["status"])
     return observer.summary()
 
