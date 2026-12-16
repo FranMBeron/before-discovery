@@ -7,12 +7,34 @@ windows. All eight native participants confirmed active by 20:49:46.
 Only generated software fixtures are in scope. The Python inventory at
 `0838926` and its four reference traces are read-only.
 
+## Targeted integration · 20:58:18 ART · 16fec57
+
+| Gate | Owner / independent reviewer | Local SHA | Executed evidence (test times) | Status and risk |
+|---|---|---|---|---|
+| 1 | Integrator / Differential | 19327cd 50dbe9f | `cargo test --locked --offline --lib` 74 passed in 6.01 s at 16fec57. JSON 5/5 in 0.17 s, bridge 2/2 in 1.65 s. First release build 10.18 s. Rejected both signs of numeric overflow. | Full CLI and release suite pending |
+| 2 | Policy / Integrator | 1e44fb6 | Policy 10/10 and gate2 6/6 independently rerun in 0.17 and 0.02 s. Both strategies changed course on uncertainty. Tested C-only revision, abandonment, stop and abstention. | Targeted PASS. Scripted policies only |
+| 3 | Evidence / Policy | 619aee9 | Memory 9/9 and gate3 7/7 in 0.07 and 18.54 s. Independent temporary check of 2,400 generated projections went from 125 mismatches to zero. 2,048 context and state steps matched. | Targeted PASS. Full-state replay pending |
+| 4 | Budget / Evidence | 1f5982f | Budget 10/10 and gate4 3/3 in 0.03 and <0.01 s. Exact wall, CPU and peak limits now leave zero turns. Closed meters cannot grant more work. | Targeted PASS. Host sampling is not kernel enforcement |
+| 5 | Journal / Budget | c254f8e | Journal 13/13 and gate5 1/1 in 6.55 and 26.77 s. Inverted or skipped transitions rejected. Seven forced exits including four partial writes. Lost claim held through two resumes and two verifies. | Targeted PASS. All three authorities share local custody |
+| 6 | Provider / Journal | 9adce0b | Transport 13/13 and gate6 3/3 in 0.52 and 1.09 s, also release 0.41 and 0.47 s. Partial I/O, overflow, cancellation, teardown, malformed usage, identity and settings. | Targeted PASS. Trusted injected callbacks must cooperate |
+| 7 | Observer / Provider | 9b5cca0 16fec57 | Experiment and workspace 12/12 in 0.49 s, gate7 6/6 in 16.81 s. Raw A, common B/C tools, private C, 72 separate directory identities, paired results and exact costs. | Further direct API validation under review |
+| 8 | Differential / Observer | 09b4fb4 | `python3 -ISB rust/differential/checks.py -v` 8/8 in 1.369 s. Rejected changed CPU, wall and request pins previously lost in normalization. Initial `compare.py` started at 20:56:17 on clean a3ece61. | Native parity pending |
+
+Module filters use `cargo test --locked --offline --lib MODULE::` and
+`cargo test --locked --offline --test gateN`. A temporary 50,000-pair
+probe compared native integer division with Python by bits and JSON.
+All pairs matched. Additional temporary reviewer probes used 100,000
+numeric cases and 2,400 scripted decisions. The repository retains focused
+regressions. On this Mac, setting `DYLD_FALLBACK_LIBRARY_PATH="$BIN/../lib"`
+for the release build lets the installed rust-objcopy locate libLLVM.
+
+## Baseline · 20:48:51 ART
+
 | Gate | Owner / independent reviewer | ART and revision | Evidence | Status and risk |
 |---|---|---|---|---|
 | 1 · Native controller | Integrator / Differential | 20:50:48 a3ece61 | Rust and Cargo 1.100.1, debug build 2.436 s, CLI prepare 101 2.773 s | Pending full replay, bridge overflow fix |
 | 2 · C policy | Policy / Integrator | 20:49:33 a3ece61 | 10 policy tests, 0.05 s | Pending review of controls |
 | 3 · Evidence | Evidence / Policy | a3ece61 | Mixed-number precision issue reproduced | Pending exact comparisons |
-| Baseline | Integrator | 20:49:33–20:56:14 a3ece61 | Serial `python3 -m unittest -v` 528 discovered, 43 skipped in 187.913 s. `.venv/bin/python -m unittest -v` 528 passed in 211.574 s. `python3 -m benchmark` verified 18 workspaces and six orders. `python3 -m bd demo --report "$tmp/demo.json"` and `python3 -m bd replay --report "$tmp/demo.json"` matched, 523 bytes. | Baseline passed before checkout edits. Native suites pending |
 | 4 · Resources | Budget / Evidence | 20:49:33 a3ece61 | 9 tests, 0.01 s | Turn count at exact exhaustion under review |
 | 5 · Recovery | Journal / Budget | 20:49:42 a3ece61 | 11 tests, 4.53 s | Pending predecessor and partial-write checks |
 | 6 · Provider | Provider / Journal | 20:49:49 a3ece61 | 12 tests, 0.44 s | Pending additional process checks |
