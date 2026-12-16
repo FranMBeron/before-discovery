@@ -3,6 +3,7 @@
 //! The scorer gets only a canonical submission and replayed measurements.
 
 use crate::json::{arr, digest, obj, Value as V};
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 const ORDERS: [&str; 6] = ["ABC", "ACB", "BAC", "BCA", "CAB", "CBA"];
@@ -72,12 +73,21 @@ pub fn schedule(seed: u32, adverse: bool, nonce: &str, scenes: &[V]) -> Result<V
     Ok(jobs)
 }
 
-fn metric(name: &str, value: &V) -> Result<Option<f64>, String> {
+fn metric(name: &str, value: &V) -> Result<Option<V>, String> {
     match value {
         V::Null => Ok(None),
-        V::Int(n) if *n >= 0 => Ok(Some(*n as f64)),
+        V::Int(n) if *n >= 0 => Ok(Some(value.clone())),
         V::Float(n) if (name == "cost" || name.ends_with("_seconds"))
-            && n.is_finite() && *n >= 0.0 => Ok(Some(*n)),
+            && n.is_finite() && *n >= 0.0 => {
+            // The observer compares JSON decimal values. Large binary floats
+            // are integral but may differ from their printed decimal integer.
+            if *n >= (1u64 << 53) as f64 {
+                if let Ok(integer) = n.to_string().parse::<i64>() {
+                    return Ok(Some(V::Int(integer)));
+                }
+            }
+            Ok(Some(value.clone()))
+        }
         _ => Err(format!("invalid measurement for {name}")),
     }
 }
@@ -88,7 +98,7 @@ fn check_limits(limits: &V) -> Result<(), String> {
     }
     for key in METRICS {
         let cap = metric(key, &limits[key])?.ok_or("missing common limit")?;
-        if cap == 0.0 && !matches!(key, "gpu_seconds" | "cost") {
+        if cap.as_f64() == Some(0.0) && !matches!(key, "gpu_seconds" | "cost") {
             return Err(format!("zero ceiling for {key}"));
         }
     }
@@ -98,6 +108,7 @@ fn check_limits(limits: &V) -> Result<(), String> {
 fn same_policy(item: &V, limits: &V) -> bool {
     item.get("rerun").map_or(true, |v| v == &V::Bool(false))
         && item.get("limits").map_or(true, |v| v == limits)
+        && item.get("tools").is_none_or(|v| v == &V::Bool(item["arm"].as_str() != Some("A")))
 }
 
 fn assignments(jobs: &[V], limits: &V) -> Result<V, String> {
@@ -114,7 +125,8 @@ fn assignments(jobs: &[V], limits: &V) -> Result<V, String> {
             || !matches!(arm, "A" | "B" | "C")
             || !sessions.insert(hash(&job["session"])?)
             || input != hash(&jobs[block * 3]["input_sha256"])?
-            || job.get("tools").is_some_and(|v| v != &V::Bool(arm != "A"))
+            || job.get("truth_sha256").map(hash).transpose()?
+                != jobs[block * 3].get("truth_sha256").map(hash).transpose()?
             || !same_policy(job, limits)
         {
             return Err("invalid allocation, shared session, rerun or unequal grant".into());
@@ -324,9 +336,16 @@ fn audit_claims(records: &[V], accounting: &V, measured: &V, pending: bool) -> R
                 receipts += 1;
                 let result = &record["receipt"]["result"];
                 let bill = &result["transport"]["usage"];
-                for (sum, name) in usage.iter_mut().zip(COUNTERS) {
-                    *sum = sum.checked_add(bill[name].as_u64().ok_or("missing token counter")?)
-                        .ok_or("token overflow")?;
+                let mut turn = [0u64; 4];
+                for (count, name) in turn.iter_mut().zip(COUNTERS) {
+                    *count = bill[name].as_u64().ok_or("missing token counter")?;
+                }
+                // Later turns must not mask an impossible subset on this bill.
+                if turn[2] > turn[0] || turn[3] > turn[1] {
+                    return Err("invalid per-turn token subset".into());
+                }
+                for (sum, count) in usage.iter_mut().zip(turn) {
+                    *sum = sum.checked_add(count).ok_or("token overflow")?;
                 }
                 cost = cost.checked_add(result["cost"].as_u64().ok_or("missing turn price")?)
                     .ok_or("cost overflow")?;
@@ -363,6 +382,7 @@ pub fn row(
     let pending = status == "pending";
     let measured = &outcome["observed"];
     let retries = audit_claims(records, accounting, measured, pending)?;
+    let projection = projection(text(&job["arm"])?, memory)?;
     let mut probes = Vec::new();
     for observation in samples {
         if observation["input_sha256"] != job["input_sha256"] {
@@ -387,7 +407,7 @@ pub fn row(
         ("actions", accounting["claims"].clone()), ("retries", retries.into()),
         ("evidence", evidence.into()), ("steps", history.len().into()),
         ("measurements", samples.len().into()), ("accounting", accounting.clone()),
-        ("projection", projection(text(&job["arm"])?, memory)?),
+        ("projection", projection),
         ("verified_answer", if success { submission.clone() } else { V::Null }),
     ]))
 }
@@ -426,20 +446,16 @@ fn trial(job: &V, result: Option<&V>, limits: &V) -> Result<V, String> {
             missing.push(V::from(key));
             continue;
         };
-        // Keep integral caps exact beyond the precision of a double.
-        let over = match (&counters[key], &limits[key]) {
-            (V::Int(a), V::Int(b)) => a > b,
-            _ => value > cap,
-        };
-        if over {
+        if value.numeric_cmp(&cap) == Some(Ordering::Greater) {
             exceeded.push(V::from(key));
         }
     }
     let wall = metric("wall_seconds", &counters["wall_seconds"])?;
     let first = metric("wall_seconds", &row["time_to_valid"])?;
     let censor = metric("wall_seconds", &row["censored_at"])?;
-    if first.zip(wall).is_some_and(|(t, w)| t > w)
-        || censor.is_some() && (first.is_some() || censor != wall)
+    if first.as_ref().zip(wall.as_ref()).is_some_and(|(t, w)| t.numeric_cmp(w) == Some(Ordering::Greater))
+        || censor.is_some_and(|t| first.is_some()
+            || wall.as_ref().is_none_or(|w| t.numeric_cmp(w) != Some(Ordering::Equal)))
     {
         return Err("invalid event or censoring time".into());
     }
@@ -605,7 +621,7 @@ impl Design {
 
 // The fixture tariff is integral. For independent statistical inputs preserve
 // decimal charges as a scaled integer until reporting ratios.
-fn observed_cost(group: &[&V]) -> Result<V, String> {
+fn observed_cost(group: &[&V]) -> Result<(V, i128, u32), String> {
     let mut any = false;
     let mut fractional = false;
     let mut subtotal = 0i128;
@@ -632,25 +648,45 @@ fn observed_cost(group: &[&V]) -> Result<V, String> {
             .ok_or("price overflow")?;
         places = digits;
     }
-    if !any {
-        Ok(V::Null)
+    let reported = if !any {
+        V::Null
     } else if fractional {
-        Ok(V::Float(subtotal as f64 / 10f64.powi(places as i32)))
+        V::Float(cost_ratio(subtotal, places, 1))
     } else {
-        Ok(V::Int(i64::try_from(subtotal).map_err(|_| "cost overflow")?))
+        V::Int(i64::try_from(subtotal).map_err(|_| "cost overflow")?)
+    };
+    Ok((reported, subtotal, places))
+}
+
+// Divide before rounding the scaled sum. In particular, six 0.1 charges
+// yield 0.1 per assignment even though binary64 0.6 / 6 rounds down.
+fn cost_ratio(units: i128, places: u32, count: usize) -> f64 {
+    if let Some(denom) = 10i64.checked_pow(places).and_then(|d| d.checked_mul(count as i64)) {
+        return crate::json::integer_ratio(units, denom);
     }
+    // An unusually fine decimal scale can overflow the integer denominator.
+    // Expand the quotient before applying that scale. Its denominator is at
+    // most usize::MAX, so 256 places suffice even at a binary64 midpoint.
+    let divisor = count as i128;
+    let mut decimal = format!("{}.", units / divisor);
+    let mut remainder = units % divisor;
+    for _ in 0..256 {
+        remainder *= 10;
+        decimal.push(char::from(b'0' + (remainder / divisor) as u8));
+        remainder %= divisor;
+        if remainder == 0 { break; }
+    }
+    format!("{decimal}e-{places}").parse().expect("formatted decimal")
 }
 
 fn arm(group: &[&V]) -> Result<(V, V), String> {
     let count = |test: fn(&V) -> bool| group.iter().filter(|r| test(r)).count();
     let successes = count(|r| r["success"] == V::Bool(true));
     let unknown = count(|r| r["pending"] == V::Bool(true) || r["cost"].is_null());
-    let subtotal = observed_cost(group)?;
+    let (subtotal, units, places) = observed_cost(group)?;
     let total = if unknown > 0 { V::Null } else { subtotal.clone() };
-    let ratio = |n: usize| match total.as_f64() {
-        Some(amount) if n > 0 => V::Float(amount / n as f64),
-        _ => V::Null,
-    };
+    let ratio = |n| if unknown > 0 || n == 0 { V::Null }
+        else { V::Float(cost_ratio(units, places, n)) };
     let failures = counts(group.iter().filter_map(|r| r["reason"].as_str()));
     let missing = obj(METRICS.map(|name| {
         let occurrences = group.iter().filter(|row| {
