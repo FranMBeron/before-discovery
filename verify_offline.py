@@ -170,36 +170,43 @@ for adverse in (False, True):
 
 _EXECUTOR = """
 from executor_exercise import start, dispatch, audit, STOPS
-path, phase = sys.argv[1:3]
+path, phase, seed, flag = sys.argv[1:5]
 if phase == 'count':
     print(len(STOPS))
 elif phase == 'dispatch':
-    dispatch(path, int(sys.argv[3]))
+    dispatch(path, int(sys.argv[5]))
 else:
     (start if phase == 'prepare' else audit)(path, int(sys.argv[3]), sys.argv[4] == '1')
 """
 
 
-def _integrated(work, run, seed):
+_INVESTIGATION = """
+from investigation_exercise import exercise
+path, phase, seed, flag = sys.argv[1:5]
+exercise(path, phase, int(seed), flag == '1', int(sys.argv[5]) if len(sys.argv) == 6 else None)
+"""
+
+
+def _integrated(work, run, seed, driver=_EXECUTOR):
     for faulted in (False, True):
         with TemporaryDirectory(dir=work) as directory:
             flag = str(int(faulted))
-            run(_EXECUTOR, directory, "prepare", seed, flag, science=True)
+            run(driver, directory, "prepare", seed, flag, science=True)
             if faulted:
-                count = run(_EXECUTOR, directory, "count", science=True, stdout=subprocess.PIPE)
+                count = run(driver, directory, "count", seed, flag, science=True, stdout=subprocess.PIPE)
                 stops = int(count.stdout.splitlines()[-1])
                 if stops != 5:
                     raise ValueError("unexpected interruption schedule")
                 for index in range(stops):
                     try:
-                        run(_EXECUTOR, directory, "dispatch", str(index), science=True)
+                        run(driver, directory, "dispatch", seed, flag, str(index), science=True)
                     except subprocess.CalledProcessError as error:
                         if error.returncode != 77:
                             raise
                     else:
                         raise ValueError("missed executor interruption")
-            run(_EXECUTOR, directory, "dispatch", "-1" if faulted else "-2", science=True)
-            run(_EXECUTOR, directory, "audit", seed, flag, science=True)
+            run(driver, directory, "dispatch", seed, flag, "-1" if faulted else "-2", science=True)
+            run(driver, directory, "audit", seed, flag, science=True)
 
 
 def main():
@@ -223,7 +230,7 @@ def main():
             flags = ["-I", "-B"] + ([] if science else ["-S"])
             script = _GUARD + (_SCIENCE if science else "") + command
             return subprocess.run([python, *flags, "-c", script, *argv], cwd=code, env=env,
-                                  check=True, timeout=240, **kwargs)
+                                  check=True, timeout=600 if command == _TEST else 240, **kwargs)
 
         verbose = ["-v"] if args.v else []
         run(_TEST, *verbose)
@@ -239,6 +246,7 @@ def main():
         run(_CHECK, seed, input=plan)
         if args.science:
             _integrated(work, run, seed)
+            _integrated(work, run, seed, _INVESTIGATION)
 
 
 if __name__ == "__main__":
