@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 from threading import Event
+from time import monotonic
 import unittest
 from unittest.mock import patch
 
@@ -153,10 +154,32 @@ print({stream!r}, flush=True)
         event.set()
         self.assertIn("cancelled", str(self.failure(result(), cancel=event)))
         self.assertFalse(self.trace.exists())
-        error = self.failure(result(), "os.close(1); os.close(2); time.sleep(10)", timeout=1)
+        # Exercise a real one-second wait after EOF. Scheduling the fake
+        # interpreter under load must not turn this into a pre-receipt test.
+        wait = ClaudeTransport._wait
+
+        def wait_after_eof(transport, proc, deadline):
+            self.assertEqual(deadline, 1)
+            start = monotonic()
+            clock.monotonic.side_effect = lambda: monotonic() - start
+            return wait(transport, proc, deadline)
+
+        with patch("planner_transport.time") as clock, patch.object(
+                ClaudeTransport, "_wait", wait_after_eof):
+            clock.monotonic.return_value = 0
+            error = self.failure(result(), "os.close(1); os.close(2); time.sleep(10)", timeout=1)
         self.assertIn("timeout", str(error))
         self.assertEqual(error.usage, KNOWN)
+        self.assertEqual(len(self.trace.read_text().splitlines()), 1)
         self.assertIn("output limit", str(self.failure(result(), max_bytes=64)))
+
+    def test_timeout_before_output_keeps_usage_unknown(self):
+        self.fake(result())
+        with patch("planner_transport.time") as clock:
+            clock.monotonic.side_effect = [0, 0, 0, 1]
+            with self.assertRaisesRegex(ClaudeError, "timeout") as caught:
+                self.provider(timeout=1).request("test", 15)
+        self.assertEqual(caught.exception.usage, dict.fromkeys(KNOWN))
 
     def test_runtime_checkpoint_tool_and_replay_without_redispatch(self):
         tools = sky_tools(make_scene(113, size=29, frames=6, dx=4, flux=35.))
