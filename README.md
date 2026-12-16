@@ -44,3 +44,22 @@ Later campaigns will test blind recovery of withheld objects, then search for un
 Start with [the engineering handoff](AGENTS.md) and [the comparison with AstroScout](ASTROSCOUT.md). The most helpful first contributions are small reproducible cases for FITS timing, observer geometry, image calibration and false positives. Keep raw survey files, credentials and unpublished candidate coordinates out of Git. Report a negative result with its coverage and detection limits.
 
 [MIT license](LICENSE) for this code. Survey data and third-party software retain their own terms.
+
+## Local scientific environment
+
+The optional geometry checks use a project-local environment; the synthetic
+experiment remains standard-library only. On Python 3.9, install the pinned
+versions and run the full scientific suite with:
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -r requirements-science.txt
+.venv/bin/python -m unittest -v
+```
+
+`ledger.py` provides a preliminary content-addressed manifest and atomic local
+trial ledger. It is not yet a complete scientific provenance schema or a
+concurrent scheduler. `archives.py` validates narrow response formats; it is
+not yet a full archive download client. `geometry.py` supplies time conversion
+and WCS projection primitives, not a validated recovery pipeline. Keep raw
+archive files and unpublished runs in the ignored `runs/` directory.
