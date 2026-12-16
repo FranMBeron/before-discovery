@@ -271,3 +271,40 @@ class ExecutorTests(unittest.TestCase):
             for mode in ("resume", "verify"):
                 with self.assertRaises(ValueError):
                     execute(self.root, self.pin, mode=mode)
+
+    def test_replaceable_turns_and_rollback_through_controller(self):
+        import executor_provider as fixture
+
+        class Abstainer:
+            __file__ = __file__
+            identity = staticmethod(fixture.identity)
+            validate = staticmethod(fixture.validate)
+
+            @staticmethod
+            def turn(action_id, session, context, *, cancel, **options):
+                return fixture.plan(action_id, session, context, dict(op="abstain", value=0),
+                                    cancel=cancel)
+
+        root = self.root.parent / "alternative"
+        deps = Dependencies(provider=Abstainer)
+        pin = prepare(root, 202, deps=deps)
+        with self.assertRaises(ValueError):
+            execute(root, pin)
+        with _open(root, pin, deps) as (_, _, journals):
+            first = journals[0]
+            initial = first.path.read_bytes()
+        report = execute(root, pin, deps=deps)["report"]
+        self.assertEqual([r["reason"] for r in report["trials"]], ["abstained"]*18)
+        self.assertEqual([r["observed"]["cost"] for r in report["trials"]], [2]*18)
+        current = first.path.read_bytes()
+        forged = json.loads(current)
+        forged["records"][1]["receipt"]["result"]["transport"]["usage"]["input_tokens"] = 1
+        with patch("subprocess.Popen", side_effect=AssertionError):
+            for replacement in (initial, json.dumps(forged).encode()):
+                first.path.write_bytes(replacement)
+                first.head.write_bytes(replacement)
+                with self.assertRaises(ValueError):
+                    execute(root, pin, mode="resume", deps=deps)
+            first.path.write_bytes(current)
+            first.head.write_bytes(current)
+            self.assertEqual(execute(root, pin, mode="verify", deps=deps)["report"], report)
