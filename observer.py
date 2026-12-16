@@ -12,10 +12,12 @@ from math import isfinite
 
 LIMITS = frozenset({"tokens", "wall_seconds", "cpu_seconds", "gpu_seconds",
                     "memory_bytes", "data_bytes"})
+CAMPAIGN_LIMITS = LIMITS | {"cost"}
 _METRICS = ("input_tokens", "output_tokens", "cached_tokens", "reasoning_tokens",
             "cpu_seconds", "gpu_seconds", "memory_bytes", "bytes_read",
             "bytes_transferred", "cost")
-_ATTEMPTS = {"provider", "tool", "retry"}
+_OPERATIONS = {"provider", "tool", "retry", "coding"}
+_ATTEMPTS = _OPERATIONS | {"process"}
 _WORK = _ATTEMPTS | {"setup", "planning", "orchestration"}
 _EVENTS = _WORK | {"intervention", "incident", "finish"}
 _STATUSES = {"ok", "failed", "timeout", "crash", "abstention", "budget_exhausted",
@@ -44,11 +46,11 @@ class Observer:
     """
 
     def __init__(self, limits):
-        if type(limits) is not dict or limits.keys() != LIMITS:
-            raise ValueError("expected all six common limits")
+        if type(limits) is not dict or limits.keys() not in (LIMITS, CAMPAIGN_LIMITS):
+            raise ValueError("expected common preview or campaign limits")
         for name, value in limits.items():
             _validate(name, value)
-            if not value and name != "gpu_seconds":
+            if not value and name not in ("gpu_seconds", "cost"):
                 raise ValueError("expected positive limit for " + name)
         self._limits = limits.copy()
         self._events = []
@@ -101,8 +103,8 @@ class Observer:
         # Cached and reasoning tokens are subsets. Data charges both I/O deltas.
         metrics["tokens"] = _total([metrics["input_tokens"], metrics["output_tokens"]])
         metrics["data_bytes"] = _total([metrics["bytes_read"], metrics["bytes_transferred"]])
-        missing = sorted(name for name in LIMITS if metrics[name] is None)
-        exceeded = sorted(name for name in LIMITS if metrics[name] is not None
+        missing = sorted(name for name in self._limits if metrics[name] is None)
+        exceeded = sorted(name for name in self._limits if metrics[name] is not None
                           and metrics[name] > self._limits[name])
         status = "incomplete"
         if events and events[-1]["kind"] == "finish":
@@ -117,7 +119,8 @@ class Observer:
             reason = "limit_exceeded"
         elif missing:
             reason = "unverified_limit"
-        elif not any(e["kind"] in _ATTEMPTS and e["status"] == "ok" for e in events):
+        elif not any(e["kind"] in _OPERATIONS and e["status"] == "ok"
+                     for e in events):
             reason = "no_successful_attempt"
         return {
             "status": status, "metrics": metrics, "limits": self._limits.copy(),
