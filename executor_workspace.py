@@ -226,3 +226,18 @@ def perform(root, raw, decision, cancel=None):
         evidence["data_bytes"] += len(raw)
     verify(root, raw, value)
     return evidence
+
+
+def replay(raw, decision, previous):
+    """Check deterministic fixture receipts without launching a child."""
+    op = decision["op"]
+    value = decision["value"] if op == "edit" else previous
+    if not _valid(value) or op not in ("edit", "read", "test"):
+        raise ValueError("invalid policy history")
+    policy = _POLICIES[value]
+    result = dict(op=op, value=value, digest=sha256(policy).hexdigest(),
+                  data_bytes=len(policy))
+    if op == "test":
+        result.update(raw_sha256=sha256(raw).hexdigest(), passed=value == 1,
+                      data_bytes=len(policy) + len(raw))
+    return result
