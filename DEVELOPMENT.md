@@ -1,3 +1,10 @@
+# Rust migration · 2026-12-16 · harness-abc
+
+| ART | Participants | Revision | Evidence and commands | Status and gaps |
+|---|---|---|---|---|
+| 19:10:25 | Integrator + policy, memory, budget, journal, transport, experiment, differential | 0838926 | Clean base via `git status --short --branch`, `git rev-parse HEAD`. Native roster showed all eight running together. Both `python3 -m unittest -v` and `.venv/bin/python -m unittest -v` started before edits. | PARTIAL · integration window until 20:28:25. Absolute stop 20:40:25 |
+| 19:12:21 | Integrator | 0838926 | `which -a rustc cargo rustfmt rust-analyzer` and local toolchain directory searches found no compiler or Cargo. No rustup, install or download. | BLOCKED · compilation, native execution and differential parity |
+
 # Offline autonomy handoff · 2026-12-16 · 19:01:20 ART · harness-abc
 
 The authorized window started at 18:14:11 ART. The reserved verification
