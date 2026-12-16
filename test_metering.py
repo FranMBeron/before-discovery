@@ -62,6 +62,17 @@ class MeterTests(unittest.TestCase):
                 work.assert_not_called()
                 self.assertEqual(meter.finish()["failure_reason"], "rejected")
 
+    def test_non_callable_operation_is_rejected_before_charging(self):
+        meter = Meter(LIMITS)
+        meter.perform("provider", DELTA, 3, lambda: 1)
+        with self.assertRaises(LimitError):
+            meter.perform("tool", DELTA, 3, None)
+        summary = meter.finish()
+        self.assertEqual(summary["failure_reason"], "rejected")
+        self.assertEqual(summary["attempts"], 1)
+        self.assertEqual(summary["metrics"]["cost"], DELTA["cost"])
+        self.assertEqual(summary["metrics"]["wall_seconds"], 3)
+
     def test_worker_failure_is_charged_once_and_can_be_retried(self):
         meter = Meter(LIMITS)
         usage = DELTA.copy()

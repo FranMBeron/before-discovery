@@ -16,6 +16,10 @@ class LimitError(ValueError):
     """The simulated operation was not invoked."""
 
 
+class UnverifiedTokens(ValueError):
+    """A dispatched operation did not confirm its projected token usage."""
+
+
 class Meter:
     def __init__(self, limits: dict):
         self._observer = Observer(limits)
@@ -32,6 +36,8 @@ class Meter:
 
         # Use the same accounting rules for admission and final observation.
         try:
+            if not callable(operation):
+                raise ValueError("expected a callable operation")
             if kind not in ("provider", "tool", "retry", "setup", "planning", "orchestration"):
                 raise ValueError("expected a measured work event")
             if type(usage) is not dict or type(duration) is not int or duration < 0:
@@ -52,6 +58,12 @@ class Meter:
         self._elapsed = elapsed
         try:
             result = operation()
+        except UnverifiedTokens:
+            # The tick and its cost are known. A projection is not a receipt.
+            usage.update(input_tokens=None, output_tokens=None, cached_tokens=None,
+                         reasoning_tokens=None)
+            self._observer.record(kind, elapsed, usage=usage, status="rejected")
+            raise
         except BaseException:
             self._observer.record(kind, elapsed, usage=usage, status="failed")
             raise

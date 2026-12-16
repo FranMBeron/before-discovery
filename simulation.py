@@ -7,18 +7,41 @@ from benchmark import preview
 from evaluator import aggregate, freeze, score
 from isolation import allocate
 from ledger import digest
-from metering import LimitError, Meter
+from metering import LimitError, Meter, UnverifiedTokens
 from mock_provider import ScriptedProvider
 
 
 def _work(meter, kind, operation):
-    # Invented deltas. Each operation costs one tick. The scripted provider
-    # always consumes one input and one output token, including on bad proposals.
+    # Invented deltas. One tick per operation. Project one input and one output
+    # token for a provider call, subject to confirmation by its receipt.
     tokens = int(kind == "provider")
     usage = dict(input_tokens=tokens, output_tokens=tokens, cached_tokens=0,
                  reasoning_tokens=0, cpu_seconds=1, gpu_seconds=0, memory_bytes=64,
                  bytes_read=8, bytes_transferred=0, cost=1)
     return meter.perform(kind, usage, 1, operation)
+
+
+def _propose(provider, prompt, tokens):
+    try:
+        receipt = provider.propose(prompt, tokens)
+    except AssertionError:
+        raise
+    except Exception as exc:
+        raise UnverifiedTokens("provider failed without a receipt") from exc
+    if (type(receipt) is not tuple or len(receipt) != 2
+            or type(receipt[1]) is not int or receipt[1] != 2):
+        raise UnverifiedTokens("expected two scripted tokens")
+    if type(receipt[0]) is not dict:
+        raise ValueError("invalid scripted proposal")
+    return receipt
+
+
+def _execute(tools, proposal):
+    result = tools.execute(proposal["name"], proposal["arguments"])
+    if (type(result) is not dict or result.keys() != {"value", "control"}
+            or any(type(value) is not int for value in result.values())):
+        raise ValueError("invalid scripted tool result")
+    return result
 
 
 def _report(result):
@@ -38,9 +61,9 @@ def _script(inputs, has_tools):
 
 
 def _base(inputs, tools, provider, prompt, meter):
-    reply, _ = _work(meter, "provider", lambda: provider.propose(prompt, 2))
+    reply, _ = _work(meter, "provider", lambda: _propose(provider, prompt, 2))
     if tools is not None:
-        return _work(meter, "tool", lambda: tools.execute(reply["name"], reply["arguments"]))
+        return _work(meter, "tool", lambda: _execute(tools, reply))
 
     def compute():
         if (type(reply) is not dict or reply.keys() != {"index"}
@@ -59,18 +82,17 @@ def _with_runtime(assignment, allocation, plan, provider, prompt, meter):
             allocation.tools, plan["shared"]["limits"]["tokens"], Policy(1, 512, 2))
     runtime = _work(meter, "planning", lambda: Runtime(*args))
     request = _work(meter, "planning", runtime.reserve_next)
-    reply, used = _work(meter, "provider", lambda: provider.propose(
-        prompt + request.payload["context"], request.tokens))
+    reply, used = _work(meter, "provider", lambda: _propose(
+        provider, prompt + request.payload["context"], request.tokens))
     _work(meter, "planning", lambda: runtime.submit(request.action, used, reply))
     work = _work(meter, "planning", runtime.reserve_next)
     if work is None:
         return None
     try:
-        output = _work(meter, "tool", lambda: allocation.tools.execute(
-            work.payload["name"], work.payload["arguments"]))
-    except LimitError:
+        output = _work(meter, "tool", lambda: _execute(allocation.tools, work.payload))
+    except (LimitError, AssertionError):
         raise
-    except (RuntimeError, ValueError):
+    except Exception:
         _work(meter, "orchestration", lambda: runtime.reconcile(work.action, 0, {"failed": True}))
         raise
     _work(meter, "orchestration", lambda: runtime.reconcile(work.action, 0, {"result": output}))
@@ -102,7 +124,13 @@ def simulate(seed=42):
                 observation = meter.finish("ok" if report else "rejected")
             except LimitError:
                 observation = meter.finish("budget_exhausted")
-            except (ValueError, RuntimeError, OSError, KeyError):
+            except UnverifiedTokens:
+                observation = meter.finish("rejected")
+            except AssertionError:
+                raise
+            except Exception:
+                # Keep participant failures in the denominator. Independent
+                # controller and evaluator errors outside this boundary propagate.
                 observation = meter.finish("failed")
 
             # Independent evaluation on original inputs outside the participant budget.

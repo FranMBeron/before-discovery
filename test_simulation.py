@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from benchmark import preview
+from mock_provider import ScriptedProvider
 from simulation import simulate
 
 
@@ -38,6 +39,47 @@ class SimulationTests(unittest.TestCase):
             if row["arm"] in "BC":
                 self.assertFalse(row["replay_success"])
                 self.assertFalse(row["success"])
+
+    def test_all_arms_reject_unverified_provider_usage_and_keep_attempt_cost(self):
+        propose = ScriptedProvider.propose
+        for usage in (None, True, 1, 3, 2.0):
+            def bad_receipt(provider, context, limit):
+                return propose(provider, context, limit)[0], usage
+
+            with self.subTest(usage=usage), patch.object(ScriptedProvider, "propose", bad_receipt):
+                trials = simulate()["summary"]["trials"]
+                self.assertEqual(len(trials), 18)
+                for row in trials:
+                    obs = row["observation"]
+                    self.assertFalse(row["success"])
+                    self.assertEqual(obs["status"], "rejected")
+                    self.assertEqual(obs["missing"], ["tokens"])
+                    self.assertIsNone(obs["metrics"]["tokens"])
+                    self.assertEqual(obs["attempts"], 1)
+                    self.assertEqual(obs["failures"], 1)
+                    self.assertEqual(obs["metrics"]["cost"], len(obs["events"]) - 1)
+
+    def test_malformed_responses_and_worker_errors_do_not_drop_assignments(self):
+        for provider, changes in ((True, {"return_value": (None, 2)}),
+                                  (True, {"return_value": None}),
+                                  (True, {"side_effect": TypeError("bad provider")}),
+                                  (False, {"return_value": []}),
+                                  (False, {"side_effect": IndexError("bad tool")})):
+            target = "mock_provider.ScriptedProvider.propose" if provider else "fixture_tools.SyntheticTools.execute"
+            with self.subTest(case=changes), patch(target, **changes):
+                trials = simulate()["summary"]["trials"]
+                self.assertEqual(len(trials), 18)
+                for row in trials:
+                    self.assertIs(row["success"], not provider and row["arm"] == "A")
+                    if not row["success"]:
+                        self.assertGreater(row["observation"]["failures"], 0)
+                        self.assertIsNone(row["time_to_valid"])
+
+    def test_assertions_escape_the_participant_failure_boundary(self):
+        for target in ("mock_provider.ScriptedProvider.propose", "fixture_tools.SyntheticTools.execute"):
+            with self.subTest(target=target), patch(target, side_effect=AssertionError):
+                with self.assertRaises(AssertionError):
+                    simulate()
 
     def test_tool_failures_preserve_assignment_and_charges(self):
         with patch("fixture_tools.SyntheticTools.execute", side_effect=RuntimeError("synthetic")):
