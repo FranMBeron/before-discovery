@@ -9,7 +9,7 @@ use std::io::{self, Read, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
 use std::process::Command;
-use crate::worker::{check_cancel, io_error};
+use crate::worker::{check_active, io_error};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::OnceLock;
 #[cfg(test)]
@@ -261,9 +261,9 @@ pub trait Transport {
 
     fn dispatch_until(&self, prompt: &str, options: &V, cancel: &AtomicBool,
                       deadline: Instant) -> Result<Vec<u8>, String> {
-        if Instant::now() >= deadline { return Err("fixture timeout".into()); }
+        check_active(cancel, deadline)?;
         let reply = self.dispatch(prompt, options, cancel)?;
-        if Instant::now() >= deadline { return Err("fixture timeout".into()); }
+        check_active(cancel, deadline)?;
         Ok(reply)
     }
 }
@@ -279,13 +279,12 @@ pub fn turn_with(
 pub(crate) fn turn_until(
     transport: &dyn Transport, spec: &V, call: Turn<'_>, cancel: &AtomicBool, deadline: Instant,
 ) -> Result<V, String> {
-    let request = call.prepare(spec)?;
-    check_cancel(cancel)?;
     let limit = deadline.min(Instant::now() + TIMEOUT);
-    if Instant::now() >= limit { return Err("fixture timeout".into()); }
+    check_active(cancel, limit)?;
+    let request = call.prepare(spec)?;
+    check_active(cancel, limit)?;
     let output = transport.dispatch_until(&request.prompt, &request.options, cancel, limit)?;
-    if Instant::now() >= limit { return Err("fixture timeout".into()); }
-    check_cancel(cancel)?;
+    check_active(cancel, limit)?;
     if output.len() > WIRE - PROMPT {
         return Err("fixture output overflow".into());
     }
@@ -297,6 +296,7 @@ pub(crate) fn turn_until(
     let receipt = call.receipt(&request, &expected);
     validate_receipt(spec, &receipt, call.action_id, call.session, call.context,
                      call.scenario, call.retry_of)?;
+    check_active(cancel, limit)?;
     Ok(receipt)
 }
 
@@ -351,7 +351,8 @@ impl Transport for Fixture {
 
     fn dispatch_until(&self, prompt: &str, options: &V, cancel: &AtomicBool,
                       deadline: Instant) -> Result<Vec<u8>, String> {
-        check_cancel(cancel)?;
+        let deadline = deadline.min(Instant::now() + TIMEOUT);
+        check_active(cancel, deadline)?;
         bounded(options, 1024)?;
         let args = options.to_string();
         validate_options(&args)?;
@@ -361,7 +362,7 @@ impl Transport for Fixture {
         // A library host must supply its own in-memory double. Only re-enter
         // the trusted, locally built CLI, never an arbitrary parent program.
         let exe = fixture_executable()?;
-        if Instant::now() >= deadline { return Err("fixture timeout".into()); }
+        check_active(cancel, deadline)?;
         let dir = PrivateDir::create()?;
         let mut command = Command::new(exe);
         command.arg("_fixture").arg(args).current_dir(&dir.0).env_clear()
@@ -724,9 +725,57 @@ mod tests {
                 io::stdout().write_all(&vec![b'y'; 20000]).unwrap();
             }
             "overflow" => io::stdout().write_all(&vec![b'y'; WIRE]).unwrap(),
+            "overflow_stall" => {
+                // Keep both ends open after exceeding the bound. The reader
+                // must signal overflow independently of process termination.
+                let _ = io::stdout().write_all(&vec![b'y'; WIRE]);
+                let _ = io::stdout().flush();
+                thread::sleep(Duration::from_secs(10));
+            }
+            "hold" => {
+                let guard = fs::File::create("alive").unwrap();
+                guard.lock().unwrap();
+                let mut prefix = [0; 127];
+                io::stdin().read_exact(&mut prefix).unwrap();
+                assert_eq!(prefix, [b'x'; 127]);
+                io::stdout().write_all(b"partial").unwrap();
+                io::stdout().flush().unwrap();
+                fs::write("started", b"").unwrap();
+                thread::sleep(Duration::from_secs(10));
+            }
             "stall" => thread::sleep(Duration::from_secs(10)),
             _ => panic!("unexpected test mode"),
         }
+    }
+
+    #[test]
+    fn cancel_during_partial_exchange_reaps_child_and_removes_home() {
+        let dir = PrivateDir::create().unwrap();
+        let home = dir.0.clone();
+        let cancel = AtomicBool::new(false);
+        let deadline = Instant::now() + TIMEOUT;
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command.args(["--exact", "transport::tests::pipe_probe", "--nocapture"])
+            .env_clear().env("BD_TEST_PIPE_PROBE", "hold").current_dir(&home);
+        thread::scope(|scope| {
+            let interrupted = scope.spawn(|| {
+                while !home.join("started").exists() {
+                    assert!(Instant::now() < deadline, "child did not start");
+                    thread::sleep(Duration::from_millis(1));
+                }
+                let guard = fs::File::open(home.join("alive")).unwrap();
+                assert!(matches!(guard.try_lock(), Err(fs::TryLockError::WouldBlock)));
+                cancel.store(true, Ordering::Release);
+                guard
+            });
+            let result = exchange(&mut command, &vec![b'x'; PROMPT], &cancel, deadline);
+            assert_eq!(result.unwrap_err(), "fixture cancelled");
+            interrupted.join().unwrap().try_lock().unwrap();
+        });
+        fs::remove_file(home.join("alive")).unwrap();
+        fs::remove_file(home.join("started")).unwrap();
+        drop(dir);
+        assert!(!home.exists());
     }
 
     #[test]
@@ -742,6 +791,7 @@ mod tests {
         let response = run("fill", TIMEOUT).unwrap();
         assert!(response.len() >= 20000);
         assert!(run("overflow", TIMEOUT).is_err());
+        assert_eq!(run("overflow_stall", TIMEOUT).unwrap_err(), "fixture output overflow");
         assert_eq!(run("stall", Duration::from_millis(50)).unwrap_err(), "fixture timeout");
         thread::scope(|scope| {
             scope.spawn(|| {
