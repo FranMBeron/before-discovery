@@ -112,7 +112,95 @@ settings, model identity, tool isolation and usage before future live use.
 - **Domain** · `archives.py` and `geometry.py` are optional astronomy primitives.
   Keep target-specific logic outside both the controller and C policy.
 
-## Generated FITS executor
+## Open investigation path
+
+`investigation.py` is the current offline entry point. It uses the same serial
+allocation, single-flight journals, external meter and publication check as
+`executor.py`. The two protocols have distinct manifest schemas and policies.
+Use Python 3.9 or newer on a supported POSIX host. The new generated FITS
+subset uses the standard library. The full export also checks interoperability
+with the existing local Astropy installation.
+
+```sh
+tmp=$(mktemp -d)
+root="$tmp/investigation"
+pin=$(python3 -B -m investigation prepare "$root" --seed 101)
+python3 -B -m investigation run "$root" --pin "$pin"
+python3 -B -m investigation resume "$root" --pin "$pin"
+python3 -B -m investigation verify "$root" --pin "$pin"
+```
+
+Keep the returned pin separately. Use another absent root and add
+`--faulted` to prepare for simulated faults. No command accepts an external
+input, executable, model, credential, server or launch option. The preview
+command remains `python3 -m benchmark`.
+
+### What the controller can decide
+
+It freezes the order, equal ceilings, 16-action limit, interfaces, task
+generator, keys, implementation sources, participant settings and statistical
+plan before the first grant. It validates the actual dependency classes and
+files on reopen. It grants only registered actions under the arm's permissions.
+Neither the controller nor its replay path supplies a solution, a probe
+sequence, a decision callback or a target list to the planner.
+
+The trusted Python caller can inject
+`investigation.Dependencies(provider=transport.Fixture("partition"))` into
+both `prepare` and `execute`. The default double is `survey`. Use the same
+dependencies for all operations on one root. Every arm in a cycle uses the
+same fixture. The two policies are prewritten Python programs running in
+disposable isolated-mode interpreters. One explores before editing and the
+other checks the project first. Their branch conditions and numerical
+thresholds are examples. The controller only enforces the action grammar,
+evidence references and gates. These exercises establish software flexibility.
+They cannot measure an actual model's autonomy.
+
+### Evidence and recovery
+
+1. The common view contains a brief, public field metadata, authorized
+   operations, the current private project, recent whole observations,
+   turn number and allowance. Only C sees the hypothesis projection.
+   The request excludes seeds, hidden answers, other assignments and scores.
+   The CLI receives no host paths to the campaign or checkout.
+2. Each project can edit either or both of two typed JSON documents, inspect
+   them, run a fixed diagnostic fixture or restore an immutable revision.
+   A restore creates a new revision. Scoring checks for a passing test on
+   the current digest. The prewritten child never executes participant text.
+3. All arms can request bounded raw FITS windows. That route returns signed
+   pixels, including masked and bad exposures. The participant computes
+   flux and uncertainty locally. B and C can instead request the identical
+   registered stack. Independent scalar reconstruction checks citations
+   from both routes. The evaluator receives the same canonical evidence
+   format with no route, arm, planner, project, fault or session metadata.
+4. On C, a measurement carries a hypothesis, observable, aggregation,
+   predicted interval, sample bound, citations, optional parent and stopping
+   condition. The projection records support or contradiction and preserves
+   prior assessments across revision and abandonment. Stop, abstain and
+   a submission reporting absence are distinct outcomes. The complete
+   journal remains authoritative even when the prompt drops older evidence.
+5. An independently validated transient reply consumes its bill and permits
+   one linked retry of the same context. Reopening a lost claim preserves its
+   hold. A recorded receipt can be settled without executing again. Replay
+   rebuilds the project and C projection in memory, checks files, charges
+   and every measurement, then recomputes the blinded verdicts and report.
+   Time lost between samples on abrupt process exit remains unobserved.
+6. See [the statistical plan](PREREGISTRATION.md) and [the Linux rehearsal
+   and recovery runbook](deploy/README.md). The local directories share an
+   OS user. Image inventories, isolation evidence, external custody, model
+   revision and price units are simulated. Real use remains blocked.
+
+### Clean export checks
+
+`python3 -B -S verify_offline.py --science --seed 101` and the same command
+with seed 202 export committed Python sources, run both suites, check the
+preview and replay a fresh demo. They exercise the historical scripts and
+the open investigation independently. The external test driver uses the
+survey fixture for odd seeds and partition for even seeds. It checks the
+normal cycle and the adverse cycle with five forced process exits, exclusive
+claim files, two resumptions of sealed reports and two independent verifications
+with child dispatch disabled. Counts can differ between policies and fields.
+
+## Earlier generated FITS executor
 
 `executor.py` is an external, serial controller. Its command line accepts a
 fresh output location, an unsigned seed and an optional fixture fault profile.
