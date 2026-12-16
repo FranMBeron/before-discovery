@@ -172,7 +172,8 @@ def _check_readback(request, checkpoint, records, final):
     signature = body.pop("sha256")
     if (signature != digest(body) or body["trial_id"] != request["session"]
             or body["input_sha256"] != request["input_sha256"]
-            or body["token_limit"] != request["limits"]["tokens"]):
+            or body["token_limit"] != request["limits"]["tokens"] - 2 * sum(
+                r["kind"] in ("provider", "retry") and "claim" not in r["payload"] for r in records)):
         raise ValueError("foreign checkpoint")
     claims = [r for r in records if "claim" in r["payload"] and r["receipt"]["status"] == "ok"]
     if len(claims) != len(body["records"]):

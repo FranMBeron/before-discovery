@@ -19,13 +19,8 @@ class AgentSession:
         if route in ("tools", "runtime"):
             from synthetic_sky import sky_tools
             self.tools = sky_tools(raw)
-        if route == "runtime":
-            from harness.planning import Policy
-            from harness.runtime import Runtime
-            from sky_task import SkyDomain
-            self.runtime = Runtime(state, request["session"], request["protocol_sha256"],
-                                   self.tools, request["limits"]["tokens"],
-                                   Policy(4, 4096, 2), domain=SkyDomain())
+        self._state = state
+        self._available = request["limits"]["tokens"]
         self._loop = self._steps()
         self._intent = None
         self._executed = False
@@ -41,6 +36,12 @@ class AgentSession:
             if "kind" not in self._intent or type(result) is not dict:
                 raise ValueError("unexpected result")
             self._executed = False
+            if self._intent["kind"] == "provider":
+                self._available -= 2
+                if result == {"failed": True}:
+                    if self.runtime or self._intent["payload"]["prompt"]["phase"] != "edit":
+                        raise ValueError("unexpected transient failure")
+                    return deepcopy(self._intent)
         try:
             kind, payload = self._loop.send(deepcopy(result))
             self._intent = dict(kind=kind, payload=payload)
@@ -89,10 +90,21 @@ class AgentSession:
         if checked != {"value": 3.}:
             raise ValueError("fixture program failed its unit test")
 
+        if self.request["route"] == "runtime":
+            from harness.planning import Policy
+            from harness.runtime import Runtime
+            from sky_task import SkyDomain
+            if self._available < 2:
+                return dict(status="budget_exhausted", reason="planning_reservation")
+            self.runtime = Runtime(self._state, self.request["session"], self.request["protocol_sha256"],
+                                   self.tools, self._available, Policy(4, 4096, 2), domain=SkyDomain())
+
         samples = []
         for step in range(4):
             prompt = self._prompt("plan", tools=self.tools is not None, steps=step)
             if self.runtime:
+                if self.runtime.status == "budget_exhausted":
+                    return dict(status="budget_exhausted", reason="planning_reservation")
                 plan = self._claim("plan")
                 prompt.update(claim=plan.action.key)
                 prompt["prompt"]["context"] = plan.payload["context"]
@@ -101,6 +113,8 @@ class AgentSession:
             proposal = yield "provider", prompt
             if self.runtime:
                 self.runtime.submit(plan.action, 2, proposal)
+                if self.runtime.status == "rejected" and self._available < 1:
+                    return dict(status="budget_exhausted", reason="tool_reservation")
                 if self.runtime.status == "rejected":
                     raise ValueError("invalid runtime proposal")
             if "abstain" in proposal:

@@ -3,6 +3,9 @@ import json
 
 
 class FixtureProvider:
+    def __init__(self):
+        self.fail_once = False
+
     @staticmethod
     def raw_program(dx):
         # The common brief specifies five integer centers. Express the A
@@ -18,6 +21,9 @@ class FixtureProvider:
                 or len(context.encode()) > 8192):
             raise ValueError("outside fixture planning limits")
         request = json.loads(context)
+        if self.fail_once:
+            self.fail_once = False
+            return {"failed": True}, 2
         phase = request["phase"]
         if phase == "edit":
             return {"op": "write", "program": ["x", "y", "/"]}, 2

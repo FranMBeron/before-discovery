@@ -67,16 +67,19 @@ class Trial:
         self.book = DispatchLedger(*self.args)
         self.channel = None
         self.generation = 0
+        self.states = []
         self.submission = self.outcome = None
 
     def _start(self):
         _private(self.root, self.evidence)
-        _check_workspace(self.root, self.files, states=range(self.generation) if self.job["harness"] else ())
+        _check_workspace(self.root, self.files, states=self.states)
         self.channel = Channel(self.root, self.request, self.generation, self.meter)
 
     def _restore(self):
         """Kill the worker and reconstruct only acknowledged controller receipts."""
         self.channel.close()
+        if self.job["harness"] and (self.root / "scratch" / f"state-{self.generation}.json").is_file():
+            self.states.append(self.generation)
         self.generation += 1
         self.book = DispatchLedger(*self.args, resume=True)
         pending = self.book.pending
@@ -89,8 +92,6 @@ class Trial:
             receipt = row["receipt"]
             if digest(row["payload"]) != digest(self.channel.intent["payload"]):
                 raise ValueError("changed operation after reconstruction")
-            if receipt["status"] != "ok":
-                continue
             result, _ = self.channel.grant(row["action"], mode="restore", result=receipt["result"])
             if digest(result) != digest(receipt["result"]):
                 raise ValueError("replay disagrees with original result")
@@ -231,7 +232,7 @@ class Trial:
         end = time.monotonic()
         verification_cpu = time.thread_time()
         checkpoint = None
-        if self.outcome:
+        if self.outcome and status in ("ok", "abstention"):
             try:
                 checkpoint = self._validate_private()
             except (ValueError, OSError, KeyError):
@@ -250,7 +251,7 @@ class Trial:
 
     def _validate_private(self):
         _private(self.root, self.evidence)
-        states = range(self.generation + 1) if self.job["harness"] else ()
+        states = self.states + [self.generation] if self.job["harness"] else ()
         _check_workspace(self.root, self.files, states=states)
         if not self.job["harness"]:
             if self.outcome["state_sha256"] is not None:
@@ -263,8 +264,11 @@ class Trial:
         state = self.root / "scratch" / f"state-{self.generation}.json"
         if not 0 < state.stat().st_size <= 131072 or file_digest(state) != self.outcome["state_sha256"]:
             raise ValueError("unexpected checkpoint")
+        ordinary_tokens = sum(r["receipt"]["usage"]["input_tokens"] + r["receipt"]["usage"]["output_tokens"]
+                              for r in self.book.records if r["kind"] in ("provider", "retry")
+                              and "claim" not in r["payload"])
         restored = Runtime(state, self.session, self.request["protocol_sha256"],
-                           sky_tools(self.request["inputs"]), self.request["limits"]["tokens"],
+                           sky_tools(self.request["inputs"]), self.request["limits"]["tokens"] - ordinary_tokens,
                            Policy(4, 4096, 2), domain=SkyDomain(), resume=True)
         expected = "complete" if self.outcome["status"] == "ok" else "abstained"
         if restored.status != expected or file_digest(state) != self.outcome["state_sha256"]:

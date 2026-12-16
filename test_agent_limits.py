@@ -69,3 +69,17 @@ class AgentLimits(unittest.TestCase):
             self.assertEqual(row["status"], "budget_exhausted")
             self.assertIn("memory_bytes", obs["exceeded"])
             self.assertEqual(obs["attempts"], 0)
+
+    def test_runtime_cannot_reallocate_ordinary_calls_or_failed_attempts(self):
+        import json
+        jobs = self.fixture.spec["assignments"]
+        for b, fault in enumerate((None, "retry")):
+            i = next(i for i, j in enumerate(jobs) if j["arm"] == "C" and j["block"] == b)
+            row, obs, _ = self.trial(i, fault)
+            self.assertEqual(row["status"], "ok")
+            checkpoint = json.loads(row["checkpoint"])
+            cost = obs["metrics"]["tokens"]
+            self.assertEqual(cost, 12 + 2*b)
+            spent = sum(r["used"] for r in checkpoint["records"])
+            self.assertEqual(checkpoint["token_limit"] - spent,
+                             self.fixture.spec["limits"]["tokens"] - cost)

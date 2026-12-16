@@ -57,7 +57,12 @@ def main():
             result = grant["result"]
         elif mode == "transient" and intent["kind"] == "provider":
             # A controlled service error with a known fake usage receipt.
-            _send(dict(action=grant["action"], result={"failed": True}, intent=intent, status="failed"))
+            session.provider.fail_once = True
+            result = session.execute()
+            if result != {"failed": True}:
+                raise ValueError("missing transient failure")
+            intent = session.apply(result)
+            _send(dict(action=grant["action"], result=result, intent=intent, status="failed"))
             continue
         elif mode == "perform":
             result = session.execute()
