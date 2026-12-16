@@ -251,6 +251,10 @@ impl<'a> Slot<'a> {
         }
         if self.ready || self.private.exists()? {
             self.private.verify(&self.history, pending_write.as_ref())?;
+        } else if self.budget.pending() {
+            // Setup may have died before the atomic rename. A partial tree
+            // must be an actual prefix of this assignment's private setup.
+            self.private.verify_staging()?;
         }
         Ok(prepared)
     }

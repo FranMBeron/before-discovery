@@ -95,9 +95,39 @@ impl<'a> Project<'a> {
         Ok(digest(&arr(parts)))
     }
 
+    fn staging(&self) -> PathBuf {
+        self.root.with_file_name(format!(".{}.staging", self.session))
+    }
+
+    /// A lost setup claim can leave any prefix of prepare(), including
+    /// a partially written final file. Inspect it without ever promoting it.
+    pub(crate) fn verify_staging(&self) -> Result<()> {
+        let dir = self.staging();
+        match fs::symlink_metadata(&dir) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(io(e)),
+            Ok(_) => {}
+        }
+        let mut entries = names(&dir)?;
+        for area in AREAS {
+            if entries.is_empty() { return Ok(()); }
+            if !entries.remove(area) || !names(&dir.join(area))?.is_empty() {
+                return Err("invalid staged private workspace".into());
+            }
+        }
+        if entries.is_empty() { return Ok(()); }
+        if !entries.remove("raw.fits") { return Err("missing staged input".into()); }
+        check(&dir.join("raw.fits"), self.raw, entries.is_empty())?;
+        if entries.is_empty() { return Ok(()); }
+        if !entries.remove("allocation") || !entries.is_empty() {
+            return Err("unexpected staged files".into());
+        }
+        check(&dir.join("allocation"), self.allocation(&dir)?.as_bytes(), true)
+    }
+
     pub fn prepare(&self) -> Result<()> {
         if self.exists()? { return Err("preexisting private allocation".into()); }
-        let dir = self.root.with_file_name(format!(".{}.staging", self.session));
+        let dir = self.staging();
         create(&dir)?;
         for area in AREAS { create(&dir.join(area))?; }
         write(&dir.join("raw.fits"), self.raw)?;
@@ -173,4 +203,59 @@ fn revision(receipt: &V) -> Result<String> {
 
 pub(crate) fn is_write(action: &V) -> bool {
     matches!(action["op"].as_str(), Some("edit" | "restore"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interrupted_setup_accepts_only_ordered_prefixes_without_promotion() {
+        let base = std::env::temp_dir().join(format!("bd-stage-{}", std::process::id()));
+        create(&base).unwrap();
+        let project = Project::new(&base, "trial", b"synthetic input");
+        let stage = project.staging();
+        project.verify_staging().unwrap();
+        std::os::unix::fs::symlink("absent", &stage).unwrap();
+        assert!(project.verify_staging().is_err());
+        fs::remove_file(&stage).unwrap();
+        create(&stage).unwrap();
+        project.verify_staging().unwrap();
+        create(&stage.join("cache")).unwrap();
+        assert!(project.verify_staging().is_err());
+        fs::remove_dir(stage.join("cache")).unwrap();
+        for area in AREAS {
+            create(&stage.join(area)).unwrap();
+            project.verify_staging().unwrap();
+        }
+        write(&stage.join("home/foreign"), b"foreign").unwrap();
+        assert!(project.verify_staging().is_err());
+        fs::remove_file(stage.join("home/foreign")).unwrap();
+        let raw = stage.join("raw.fits");
+        let stamp = stage.join("allocation");
+        write(&raw, b"unrelated").unwrap();
+        assert!(project.verify_staging().is_err());
+        fs::remove_file(&raw).unwrap();
+        write(&raw, b"synthetic").unwrap();
+        project.verify_staging().unwrap();
+        write(&stamp, b"").unwrap();
+        assert!(project.verify_staging().is_err());
+        fs::remove_file(&stamp).unwrap();
+        fs::remove_file(&raw).unwrap();
+        write(&raw, project.raw).unwrap();
+        fs::hard_link(&raw, base.join("alias")).unwrap();
+        assert!(project.verify_staging().is_err());
+        fs::remove_file(base.join("alias")).unwrap();
+        write(&stamp, b"foreign").unwrap();
+        assert!(project.verify_staging().is_err());
+        fs::remove_file(&stamp).unwrap();
+        let pin = project.allocation(&stage).unwrap();
+        for size in [0, 10, pin.len()] {
+            write(&stamp, &pin.as_bytes()[..size]).unwrap();
+            project.verify_staging().unwrap();
+            assert!(!project.exists().unwrap());
+            fs::remove_file(&stamp).unwrap();
+        }
+        fs::remove_dir_all(base).unwrap();
+    }
 }
