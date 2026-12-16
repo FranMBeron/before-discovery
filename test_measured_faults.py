@@ -57,7 +57,7 @@ class MeasuredFaultTests(unittest.TestCase):
 
     def test_recomputed_summary_cannot_hide_impossible_status(self):
         plan, _, common, _, rules, replay = controller._fixture(42)
-        no_receipt = dict(report=None, simulated_tokens=None, state_sha256=None)
+        no_receipt = dict(report=None, simulated_tokens=None, state_sha256=None, receipt_sha256=None)
         no_dispatch = dict(no_receipt, dispatched=False, worker_cpu_seconds=0.0)
         for change in (
             dict(no_receipt, status="budget_exhausted"),

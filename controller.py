@@ -256,6 +256,7 @@ def _trial(job, request, image):
         "workspace": job["workspace"], "block": job["block"], "arm": arm,
         "session": request["session"], "input_sha256": request["input_sha256"],
         "dispatched": dispatched, "request_sha256": digest(request),
+        "receipt_sha256": digest([job["workspace"], packet]) if packet else None,
         "status": status, "wall_seconds": elapsed, "worker_cpu_seconds": worker_cpu,
         "controller_cpu_seconds": controller_cpu, "simulated_tokens": packet.get("simulated_tokens"),
         "report": packet.get("report"), "state_sha256": packet.get("state_sha256"),
@@ -336,17 +337,18 @@ def _measure(fixture, *args):
     start = time.monotonic()
     cpu = time.thread_time()
     plan, image, common, header, rules, replay = fixture(*args)
-    cycle_nonce = token_hex(32)
+    cycle_nonce = digest([token_hex(32), uuid4().hex])
     prep = {"wall_seconds": time.monotonic() - start, "cpu_seconds": time.thread_time() - cpu}
     rows = []
     scores = {}
     for job in plan["assignments"]:
-        session = digest([cycle_nonce, job["workspace"], uuid4().hex])
+        session = digest([cycle_nonce, job["workspace"]])
         request = dict(common, session=session, route=_ROUTES[job["arm"]])
         row, observation = _trial(job, request, image)
         rows.append(row)
         scores[job["workspace"]] = score(rules, row["report"], observation, replay)
-    return dict(header, preparation=prep, preparation_sha256=digest(prep), rows=rows, rows_sha256=digest(rows),
+    return dict(header, cycle_nonce=cycle_nonce, preparation=prep, preparation_sha256=digest(prep),
+                rows=rows, rows_sha256=digest(rows),
                 summary=aggregate(plan["assignments"], scores))
 
 
@@ -364,7 +366,7 @@ def _verify_row(row, job, common):
     fields = {
             "workspace", "block", "arm", "session", "input_sha256", "request_sha256", "dispatched",
             "status", "wall_seconds", "worker_cpu_seconds", "controller_cpu_seconds",
-            "simulated_tokens", "report", "state_sha256"}
+            "simulated_tokens", "report", "state_sha256", "receipt_sha256"}
     if sky:
         fields.add("measurements")
     if type(row) is not dict or row.keys() != fields:
@@ -387,7 +389,7 @@ def _verify_row(row, job, common):
         raise ValueError("invalid measured event")
     if row["report"] is None:
         if (status == "ok" or row["state_sha256"] is not None or row["simulated_tokens"] is not None
-                or row.get("measurements") is not None):
+                or row.get("measurements") is not None or row["receipt_sha256"] is not None):
             raise ValueError("unexpected empty receipt")
     elif (not dispatched or worker is None or not _evidence_valid(row["report"])
           or type(row["simulated_tokens"]) is not int or row["simulated_tokens"] != (4 if sky else 2)
@@ -396,6 +398,12 @@ def _verify_row(row, job, common):
     elif sky:
         from sky_check import validate_measurements
         validate_measurements(common["inputs"], row)
+    if row["report"] is not None:
+        packet = {k: row[k] for k in ("request_sha256", "simulated_tokens", "report", "state_sha256")}
+        if sky:
+            packet["measurements"] = row["measurements"]
+        if row["receipt_sha256"] != digest([job["workspace"], packet]):
+            raise ValueError("worker receipt does not belong to this slot")
     observation = _observe(Observer(common["limits"]), row)
     exceeded = observation["exceeded"]
     if "wall_seconds" in exceeded:
@@ -437,6 +445,9 @@ def _verify(snapshot, fixture):
                 or json.loads(json.dumps(snapshot, allow_nan=False)) != snapshot):
             raise ValueError("expected a JSON snapshot")
         prep = snapshot["preparation"]
+        nonce = snapshot["cycle_nonce"]
+        if not _hash(nonce):
+            raise ValueError("invalid cycle nonce")
         if (type(prep) is not dict or prep.keys() != {"wall_seconds", "cpu_seconds"}
                 or not all(_seconds(v) for v in prep.values())):
             raise ValueError("invalid shared preparation")
@@ -449,15 +460,15 @@ def _verify(snapshot, fixture):
         states = set()
         for job, row in zip(jobs, rows):
             observation = _verify_row(row, job, common)
-            if row["session"] in sessions:
-                raise ValueError("repeated session")
+            if row["session"] in sessions or row["session"] != digest([nonce, job["workspace"]]):
+                raise ValueError("session does not match assignment")
             sessions.add(row["session"])
             if row["state_sha256"] is not None:
                 if row["state_sha256"] in states:
                     raise ValueError("checkpoint reused across sessions")
                 states.add(row["state_sha256"])
             scores[job["workspace"]] = score(rules, row["report"], observation, replay)
-        expected = dict(header, preparation=prep, preparation_sha256=digest(prep),
+        expected = dict(header, cycle_nonce=nonce, preparation=prep, preparation_sha256=digest(prep),
                         rows=rows, rows_sha256=digest(rows),
                         summary=aggregate(jobs, scores))
         if digest(expected) != digest(snapshot):

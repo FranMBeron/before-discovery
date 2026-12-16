@@ -196,6 +196,23 @@ class MeasuredSkyTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     controller.verify_measured(saved, SEED)
 
+    def test_rehashed_receipts_cannot_move_between_two_c_assignments(self):
+        # Both workers saw the same scene and produced the same measurements.
+        # Swapping receipts preserves uniqueness and the aggregate scores.
+        for fields in (("session", "request_sha256"), ("state_sha256",),
+                       ("session", "request_sha256", "state_sha256")):
+            with self.subTest(fields=fields):
+                edited = deepcopy(self.cycles[True])
+                first, second = [r for r in edited["rows"] if r["arm"] == "C"][:2]
+                self.assertNotEqual(first["workspace"], second["workspace"])
+                self.assertEqual(first["measurements"], second["measurements"])
+                for field in fields:
+                    self.assertNotEqual(first[field], second[field])
+                    first[field], second[field] = second[field], first[field]
+                edited["rows_sha256"] = digest(edited["rows"])
+                with self.assertRaises(ValueError):
+                    controller.verify_measured_sky(edited, SEED)
+
     def test_rehashed_measurement_and_score_mutations(self):
         original = self.cycles[True]
         changes = (
