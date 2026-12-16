@@ -2,6 +2,7 @@
 
 | ART | Participants | Revision | Evidence and commands | Status and gaps |
 |---|---|---|---|---|
+| 19:18:47 | Integrator, memory, budget, journal, transport, experiment | 18138ad 82a93da 396c200 44d45a5 18e1502 7119f19 6446ad3 59dee9d 250e757 | PASS · baseline system Python 528 discovered, 43 skipped, 306.532 s. Venv 528 passed, 359.505 s. `python3 -m benchmark` validated, `python3 -m bd demo --report "$tmp/report.json"` 523 bytes, `python3 -m bd replay --report "$tmp/report.json"` matched. | PARTIAL · peer review fixed floating-point roundtrip, single-use metering and interval clipping. Local Tree-sitter parsed 12 Rust files. Type checking and runtime BLOCKED |
 | 19:10:25 | Integrator + policy, memory, budget, journal, transport, experiment, differential | 0838926 | Clean base via `git status --short --branch`, `git rev-parse HEAD`. Native roster showed all eight running together. Both `python3 -m unittest -v` and `.venv/bin/python -m unittest -v` started before edits. | PARTIAL · integration window until 20:28:25. Absolute stop 20:40:25 |
 | 19:12:21 | Integrator | 0838926 | `which -a rustc cargo rustfmt rust-analyzer` and local toolchain directory searches found no compiler or Cargo. No rustup, install or download. | BLOCKED · compilation, native execution and differential parity |
 
