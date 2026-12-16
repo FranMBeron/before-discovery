@@ -302,6 +302,16 @@ class InvestigationAudit(unittest.TestCase):
                 count, price = self.check_bill(record["receipt"], request, session)
                 tokens += count
                 cost += price
+            account = trial["accounting"]
+            self.assertEqual(account["attempts"], len(turns))
+            self.assertEqual(account["total_tokens"], None if trial["pending"] else tokens)
+            self.assertEqual(account["total_cost"], None if trial["pending"] else cost)
+            self.assertEqual(account["outstanding"] is not None, trial["pending"])
+            if trial["pending"]:
+                request = diary["records"][-1]["request"]
+                self.assertEqual(account["outstanding"], {k: request[k] for k in ("kind", "action", "hold")})
+            self.assertEqual(trial["verified_answer"] is not None, trial["success"])
+            self.assertEqual(trial["projection"] is not None, job["arm"] == "C")
             self.assertEqual(trial["observed"]["tokens"], tokens)
             self.assertEqual(trial["observed"]["cost"], cost)
             if trial["success"]:

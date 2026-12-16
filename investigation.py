@@ -1,4 +1,5 @@
 """Offline investigation controller for disposable JSON fixtures and generated FITS."""
+from collections import Counter
 from dataclasses import dataclass, field
 import inspect
 from pathlib import Path
@@ -7,6 +8,7 @@ import sys
 import deployment
 import executor
 import executor_resources as meter
+from executor_slot import PLANNING
 from investigation_slot import BRIEF, MAX_STEPS, drive, operations
 from ledger import file_digest
 import preregistration
@@ -28,6 +30,36 @@ def _implementation(component):
     if not path:
         raise ValueError("unavailable dependency source")
     return dict(name=name, sha256=file_digest(path))
+
+
+def _account(records, row):
+    """Expose measured subtotals separately from any unresolved reservation."""
+    claims = [r for r in records if r["stage"] != "prepared"]
+    turns = [r for r in claims if r["request"]["kind"] in PLANNING]
+    settled = [r["receipt"]["result"] for r in turns if r["stage"] == "settled"]
+    usage = {k: sum(r["transport"]["usage"][k] for r in settled)
+             for k in ("input_tokens", "output_tokens", "cached_tokens", "reasoning_tokens")}
+    measured = row["observed"]
+    if (usage["input_tokens"] + usage["output_tokens"] != measured["tokens"]
+            or sum(r["cost"] for r in settled) != measured["cost"]):
+        raise ValueError("inconsistent turn ledger")
+    unknown = [r["request"] for r in claims if r["stage"] != "settled"]
+    if len(unknown) != int(row["pending"]):
+        raise ValueError("unresolved reservation does not match outcome")
+    pending = {k: unknown[0][k] for k in ("kind", "action", "hold")} if unknown else None
+    return dict(claims=len(claims), attempts=len(turns), receipts=len(settled), observed_usage=usage,
+                outstanding=pending, total_cost=None if pending else measured["cost"],
+                total_tokens=None if pending else measured["tokens"])
+
+
+def _projection(slot):
+    """Publish only the counts from C after blind scoring, never participant text."""
+    if not slot.harness:
+        return None
+    hypotheses = slot.memory["hypotheses"] if slot.memory else []
+    return dict(hypotheses=len(hypotheses),
+                assessments=dict(Counter(item["assessment"] for item in hypotheses)),
+                status=dict(Counter(item["status"] for item in hypotheses)))
 
 
 @dataclass(frozen=True)
@@ -62,9 +94,11 @@ class Dependencies:
 
     def report(self, manifest, scenes, slots, journals):
         result = executor._report(self, manifest, scenes, slots, journals)
-        for row, job, slot in zip(result["trials"], manifest["assignments"], slots):
+        for row, job, slot, journal in zip(result["trials"], manifest["assignments"], slots, journals):
             row.update(interventions=0, index=job["index"], input_sha256=job["input_sha256"],
-                       steps=len(slot.history), measurements=len(slot.samples))
+                       steps=len(slot.history), measurements=len(slot.samples),
+                       accounting=_account(journal.records, row), projection=_projection(slot),
+                       verified_answer=slot.submission if row["success"] else None)
         result["statistics"] = preregistration.report(manifest["preregistration"], result["trials"])
         return result
 
