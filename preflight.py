@@ -66,10 +66,17 @@ def _model(model, shared):
     unknown = model["unobservable"]
     if type(unknown) is not list:
         raise ValueError("expected an explicit list of unobservable settings")
+    # Additional provider settings use provider.<name>. Never allow aliases
+    # for an existing setting, resource ceiling or isolation attestation.
+    reserved = model.keys() | sampling.keys() | shared.keys() | shared["limits"].keys() | _BOUNDARIES
     for name in unknown:
         _identifier(name)
-    if len(set(unknown)) != len(unknown) or set(unknown) & (model.keys() | shared.keys()):
-        raise ValueError("unobservable settings cannot duplicate or override fixed fields")
+        if name not in sampling:
+            match = re.fullmatch(r"provider\.([a-z][a-z0-9_]*)", name)
+            if not match or match.group(1) in reserved:
+                raise ValueError("invalid unobservable provider setting")
+    if len(set(unknown)) != len(unknown):
+        raise ValueError("duplicate unobservable setting")
     for name, value in sampling.items():
         if (value is None) != (name in unknown):
             raise ValueError("unavailable sampling settings must be recorded explicitly")
@@ -134,8 +141,6 @@ def validate_freeze(spec, expected_sha256):
 
     plan = spec["plan"]
     validate_preview(plan)
-    if type(plan["assignments"]) is not list:
-        raise ValueError("expected an assignment list")
     if type(spec["repetitions"]) is not int or spec["repetitions"] != 6:
         raise ValueError("the pilot requires six repetitions per arm")
 

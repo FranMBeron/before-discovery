@@ -48,6 +48,13 @@ class ProtocolTests(unittest.TestCase):
             with self.subTest(change=mutation), self.assertRaises(ValueError):
                 validate_preview(plan)
 
+    def test_reject_tuple_even_when_json_matches_assignment_list(self):
+        plan = preview()
+        plan["assignments"] = tuple(plan["assignments"])
+        self.assertEqual(json.dumps(plan), json.dumps(preview()))
+        with self.assertRaises(ValueError):
+            validate_preview(plan)
+
     def test_preview_has_no_execution_side_effects(self):
         with patch('subprocess.Popen', side_effect=AssertionError), \
              patch('socket.socket', side_effect=AssertionError):

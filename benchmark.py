@@ -40,8 +40,11 @@ def preview(seed=42):
 
 def validate_preview(plan):
     """Compare the entire JSON representation, including types and extra fields."""
-    if not isinstance(plan, dict):
+    if type(plan) is not dict:
         raise ValueError("expected a plan object")
+    # JSON serialization would silently turn a Python tuple into an array.
+    if type(plan.get("assignments")) is not list:
+        raise ValueError("expected an assignment list")
     expected = preview(plan.get("seed"))
     if digest(plan) != digest(expected):
         raise ValueError("plan differs from the canonical offline preview")

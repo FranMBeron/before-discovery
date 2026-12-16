@@ -131,6 +131,16 @@ class FreezeTests(unittest.TestCase):
             self.reject(["isolation", self.second, "verified", flag], ..., False, 1)
         self.reject(["isolation", self.second, "shared_mount"], "/other")
 
+    def test_unobservable_names_cannot_mask_fixed_fields(self):
+        for name in ("model.revision", "tokens", "labels_hidden", "limits_enforced",
+                     "revisoin", "provider.", "provider.revision", "provider.tokens",
+                     "provider.seed", "provider.model.revision", "provider.labels_hidden"):
+            self.reject(["model", "unobservable"], ["seed", name])
+        model = self.spec["model"]
+        model["sampling"]["temperature"] = None
+        model["unobservable"] = ["seed", "temperature", "provider.internal_routing"]
+        validate_freeze(self.spec, digest(self.spec))
+
     def test_rejects_aliases_escapes_and_shared_state(self):
         first, second, *_ = self.spec["isolation"].values()
         prefix = ["isolation", self.second]
