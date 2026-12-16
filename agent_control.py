@@ -49,9 +49,12 @@ class _Stop(Exception):
 class Trial:
     """Trusted controller for one slot. Only known offline faults are selectable."""
 
-    def __init__(self, job, request, image, evidence, root, path, *, fault=None, cancel=None):
+    def __init__(self, job, request, image, evidence, root, path, *, fault=None, cancel=None, position=6):
         if fault is not None and fault not in FAULTS:
             raise ValueError("unknown offline fault")
+        if type(position) is not int or not 1 <= position <= 16:
+            raise ValueError("invalid interruption point")
+        self.position = position
         self.job, self.request, self.evidence = job, request, evidence
         self.files = files_for(job, image)
         self.root, self.fault = Path(root), fault
@@ -152,9 +155,9 @@ class Trial:
             if (intent["kind"] != "provider" or prior["kind"] != "provider"
                     or prior["receipt"]["status"] != "failed" or digest(prior["payload"]) != digest(payload)):
                 raise ValueError("unrelated retry")
-        # Interrupt the first measurement after the initial plan.
+        # The default interruption point is the first measurement.
         index = len(self.book.records)
-        fault = self.fault if index == 6 else None
+        fault = self.fault if index == self.position else None
         action = self._reserve(kind, payload, recovery=fault == "prepared")
         if fault == "prepared":
             binding = digest(intent)
@@ -179,6 +182,9 @@ class Trial:
             self.book.record(action, result, usage, seconds, status)
         else:
             self._complete(action, kind, result, status, unknown=index == 1 and self.fault == "unknown")
+        if "kind" not in self.channel.intent:
+            # A terminal reply precedes recovery and verification.
+            self.submission = self.meter.billed_seconds
         if fault in ("recorded", "settled"):
             self._recover_charged()
         return transient
@@ -192,7 +198,6 @@ class Trial:
             retry = self._advance(retry)
         else:
             raise ValueError("operation limit")
-        self.submission = self.meter.billed_seconds
         final = self.channel.intent
         action = self._reserve("orchestration", dict(submission_sha256=digest(final)))
         self._claim(action)

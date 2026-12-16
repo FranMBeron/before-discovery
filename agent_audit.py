@@ -229,8 +229,9 @@ def assess(request, row, expected, *, missing_replay=False):
         if (last["kind"] != "orchestration" or row["status"] != final["status"]
                 or not all(r["settled"] for r in records)):
             raise ValueError("missing terminal receipt")
+        terminal_index = max(i for i, r in enumerate(records) if r["kind"] != "orchestration")
         if not math.isclose(row["submission_seconds"],
-                            math.fsum(r["receipt"]["seconds"] for r in records[:-1]),
+                            math.fsum(r["receipt"]["seconds"] for r in records[:terminal_index+1]),
                             rel_tol=0, abs_tol=1e-9):
             raise ValueError("submission does not match action clock")
         _closeout(request, row, final)
