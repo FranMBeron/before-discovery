@@ -80,6 +80,10 @@ def _journals(root, manifest, pin, create=False):
             for job in manifest["assignments"]]
 
 
+def _publication(root, pin, create=False):
+    return Journal(root / "publication" / "summary", {"manifest": pin}, create)
+
+
 def prepare(root, seed, *, adverse=False, deps=Dependencies()):
     """Create all 18 serial authorities before publishing the manifest."""
     root = Path(root)
@@ -88,6 +92,7 @@ def prepare(root, seed, *, adverse=False, deps=Dependencies()):
     root.mkdir(mode=0o700)
     (root / "private").mkdir(mode=0o700)
     _journals(root, manifest, pin, create=True)
+    _publication(root, pin, create=True)
     atomic_write(root / "manifest.json", manifest)
     return pin
 
@@ -118,10 +123,12 @@ def _report(deps, manifest, scenes, slots, journals):
         tests = [row["result"]["passed"] for row in slot.history if row["op"] == "test"]
         outcome = journal.outcome
         status = outcome["status"]
-        omission = job["scenario"] if job["scenario"] in ("missing_result", "missing_replay") else None
+        # Drop the selected delivery at the controller boundary. The blind
+        # evaluator receives no fault profile or suggested failure label.
+        submission = None if job["scenario"] == "missing_result" else slot.submission
+        observations = None if job["scenario"] == "missing_replay" else slot.samples
         coding = [row for row in slot.history if row["op"] in ("edit", "test")]
-        score = assess(deps.mission, raw, truth, slot.samples, slot.submission,
-                       coding, status, omission)
+        score = assess(deps.mission, raw, truth, observations, submission, coding, status)
         elapsed = outcome["observed"]["wall_seconds"]
         rows.append(dict(**score, block=job["block"], arm=job["arm"], session=job["session"],
                          observed=outcome["observed"], pending=status == "pending",
@@ -144,8 +151,15 @@ def execute(root, pin, *, mode="run", deps=Dependencies(), cancel=None, checkpoi
         if mode == "run" and any(j.records or j.outcome for j in journals):
             raise ValueError("use resume for existing work")
         sealed = [j.outcome is not None for j in journals]
-        if os.path.lexists(root / "report.json") and not all(sealed):
+        publication = _publication(root, pin)
+        target = root / "report.json"
+        published = publication.outcome
+        if (published or os.path.lexists(target)) and not all(sealed):
             raise ValueError("report without completed journals")
+        if publication.records or (published and not os.path.lexists(target)):
+            raise ValueError("missing report or invalid publication journal")
+        if mode == "verify" and not published:
+            raise ValueError("verification requires a committed report")
         if not all(sealed):
             for later in journals[sealed.index(False)+1:]:
                 if later.outcome or later.records:
@@ -161,11 +175,15 @@ def execute(root, pin, *, mode="run", deps=Dependencies(), cancel=None, checkpoi
         start = meter.sample()
         report = _report(deps, manifest, scenes, slots, journals)
         verification = meter.delta(start)
-        target = root / "report.json"
-        if mode == "verify" or os.path.lexists(target):
+        commitment = {"report_sha256": digest(report)}
+        if os.path.lexists(target):
             same(_read_object(target), report)
         else:
             atomic_write(target, report)
+        if published:
+            same(published, commitment)
+        else:
+            publication.seal(commitment)
         return dict(manifest=pin, report=report, verification=verification, preflight=boundary)
 
 

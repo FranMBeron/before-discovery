@@ -17,15 +17,15 @@ def calibrated(history):
     return passed
 
 
-def assess(mission, raw, truth, observations, submission, coding, status, omission):
+def assess(mission, raw, truth, observations, submission, coding, status):
     """No arm, session, planner context, policy or worker access."""
     reason = None
     score = None
     if status != "submitted":
         reason = status
-    elif omission == "missing_result":
+    elif submission is None:
         reason = "missing_result"
-    elif omission == "missing_replay":
+    elif observations is None:
         reason = "missing_replay"
     else:
         score = mission.score(raw, truth, observations, submission)

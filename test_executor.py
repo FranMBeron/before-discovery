@@ -248,3 +248,26 @@ class ExecutorTests(unittest.TestCase):
         self.assertEqual(result["preflight"], dict(
             live_ready=False, checked=18, reason="simulated Linux evidence"))
         self.assertFalse(result["report"]["live_ready"])
+
+    def test_recover_unpublished_report_but_reject_removal_after_commit(self):
+        from executor import atomic_write
+        cancel = Event()
+        cancel.set()
+
+        def interrupt(target, value):
+            if target.name == "report.json":
+                raise LostController
+            atomic_write(target, value)
+
+        with patch("executor.atomic_write", side_effect=interrupt):
+            with self.assertRaises(LostController):
+                execute(self.root, self.pin, cancel=cancel)
+        with self.assertRaises(ValueError):
+            execute(self.root, self.pin, mode="verify")
+        with patch("subprocess.Popen", side_effect=AssertionError):
+            execute(self.root, self.pin, mode="resume")
+            execute(self.root, self.pin, mode="verify")
+            (self.root / "report.json").unlink()
+            for mode in ("resume", "verify"):
+                with self.assertRaises(ValueError):
+                    execute(self.root, self.pin, mode=mode)

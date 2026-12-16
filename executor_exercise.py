@@ -67,7 +67,7 @@ def audit(path, seed, faulted):
     reports = []
     with patch.object(subprocess, "Popen", side_effect=AssertionError("redispatch on reopen")), \
             patch("executor_mission.observe", side_effect=AssertionError("participant replay")):
-        for mode in ("resume", "resume", "verify", "verify"):
+        for mode in ("verify", "resume", "resume", "verify"):
             result = execute(root / "cycle", pin, mode=mode)
             reports.append(result["report"])
     if len(set(map(digest, reports))) != 1:
