@@ -1,8 +1,11 @@
 """Trusted, deterministic domain policies. No participant-provided callbacks."""
+from functools import lru_cache
+import inspect
 import re
 from typing import Protocol
 
 from ledger import digest
+from tool_registry import ToolRegistry
 
 
 class Domain(Protocol):
@@ -14,7 +17,32 @@ class Domain(Protocol):
     def assess(self, plan: dict, result: dict) -> tuple[str, bool]: ...
 
 
+@lru_cache(maxsize=128)
+def _source_digest(code):
+    # Cache code only, never retain bound instances or closure data.
+    try:
+        return digest(inspect.getsource(code))
+    except (TypeError, OSError) as exc:
+        raise ValueError("expected inspectable Python implementation") from exc
+
+
+def _identity(fn):
+    """Use stable source identities, independent of process IDs and checkout paths."""
+    if inspect.ismethod(fn):
+        fn = fn.__func__
+    if (not inspect.isfunction(fn) or inspect.iscoroutinefunction(fn)
+            or inspect.isgeneratorfunction(fn) or inspect.isasyncgenfunction(fn)
+            or fn in (Domain.validate_prediction, Domain.assess)):
+        raise ValueError("expected a concrete synchronous Python implementation")
+    return [fn.__module__, fn.__qualname__, _source_digest(fn.__code__)]
+
+
 def fingerprint(domain: Domain, registry) -> str:
+    """Bind the selected code as well as its declared package digests.
+
+    Dependencies, closure data and configuration must still be frozen by
+    the caller in the implementation, input and protocol commitments.
+    """
     version = getattr(domain, "version", None)
     if type(version) is not str or not re.fullmatch(r"[a-z][a-z0-9_]*\.v[1-9][0-9]*", version):
         raise ValueError("expected a versioned domain")
@@ -22,4 +50,17 @@ def fingerprint(domain: Domain, registry) -> str:
     for pin in pins:
         if type(pin) is not str or not re.fullmatch("[a-f0-9]{64}", pin) or not int(pin, 16):
             raise ValueError("expected pinned domain and tool implementations")
-    return digest([version, *pins])
+    methods = {}
+    for name in ("validate_prediction", "assess"):
+        method = getattr(domain, name, None)
+        methods[name] = _identity(method)
+        try:
+            inspect.signature(method).bind(None, None)
+        except TypeError as exc:
+            raise ValueError("invalid domain method signature") from exc
+    classes = [[cls.__module__, cls.__qualname__] for cls in (type(domain), type(registry))]
+    handlers = {}
+    if isinstance(registry, ToolRegistry):
+        # The schema digest intentionally excludes handler selection.
+        handlers = {name: _identity(op.handler) for name, op in registry._operations.items()}
+    return digest([version, *pins, classes, methods, handlers])
