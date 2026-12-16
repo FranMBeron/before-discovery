@@ -193,3 +193,16 @@ def validate(receipt, action_id, session, context):
                     cost=COST, bytes=len(prompt.encode()) + len(wire))
     if digest(receipt) != digest(expected):
         raise ValueError("provider receipt mismatch")
+
+
+def turn(action_id, session, context, *, choose, scenario, retry, cancel):
+    """Default injectable planner. The directive is never inserted into source."""
+    from executor_policy import scripted
+    decision = scripted(context, choose, scenario)
+    fault = None
+    if context["turn"] == 1:
+        if scenario in ("alias", "fallback", "unknown", "malformed", "crash"):
+            fault = scenario
+        elif scenario == "retry" and not retry:
+            fault = "busy"
+    return plan(action_id, session, context, decision, fault=fault, cancel=cancel)

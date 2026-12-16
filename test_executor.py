@@ -217,3 +217,34 @@ class ExecutorTests(unittest.TestCase):
         (self.root / "report.json").write_text("{}")
         with self.assertRaises(ValueError):
             execute(self.root, self.pin, mode="verify")
+
+    def test_same_executor_blocks_stale_shared_and_simulated_host_proofs(self):
+        from test_executor_resources import evidence
+        proofs = {}
+        for job in self.manifest["assignments"]:
+            proof = dict(evidence(), session=job["session"], input_sha256=job["input_sha256"],
+                         protocol_sha256=self.pin)
+            n = job["index"] * 1000
+            proof["quota"]["inode"] += n
+            for row in proof["boundary"]["mounts"].values():
+                row["inode"] += n
+            spaces = proof["boundary"]["namespaces"]
+            for name in spaces:
+                spaces[name] += n
+            proofs[job["session"]] = proof
+        supplied = dict(proofs=proofs, pins={k: digest(p) for k, p in proofs.items()}, now=101)
+        with self.assertRaises(ValueError):
+            execute(self.root, self.pin, isolation=dict(supplied, now=161))
+        first, second = list(proofs.values())[:2]
+        inode = first["quota"]["inode"]
+        first["quota"]["inode"] = second["quota"]["inode"]
+        supplied["pins"][first["session"]] = digest(first)
+        with self.assertRaisesRegex(ValueError, "reuses"):
+            execute(self.root, self.pin, isolation=supplied)
+        self.assertFalse(list((self.root / "private").iterdir()))
+        first["quota"]["inode"] = inode
+        supplied["pins"][first["session"]] = digest(first)
+        result = execute(self.root, self.pin, isolation=supplied, cancel=lambda: True)
+        self.assertEqual(result["preflight"], dict(
+            live_ready=False, checked=18, reason="simulated Linux evidence"))
+        self.assertFalse(result["report"]["live_ready"])

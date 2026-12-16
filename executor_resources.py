@@ -236,3 +236,32 @@ def preflight(proof=None, **expected):
             reason = ("simulated Linux evidence" if proof["simulated"]
                       else "no authenticated Linux collector or enforcement authority")
     return dict(live_ready=False, reason=reason)
+
+
+def campaign_preflight(manifest, evidence=None):
+    """Compare inert observations to every frozen slot. Never authorize launch."""
+    if evidence is None:
+        return preflight()
+    _fields(evidence, {"proofs", "pins", "now"})
+    sessions = {job["session"] for job in manifest["assignments"]}
+    _fields(evidence["proofs"], sessions)
+    _fields(evidence["pins"], sessions)
+    private = set()
+    simulated = False
+    for job in manifest["assignments"]:
+        session = job["session"]
+        proof = evidence["proofs"][session]
+        validate_linux(proof, session=session, protocol_sha256=digest(manifest),
+                       input_sha256=job["input_sha256"], limits=manifest["limits"],
+                       expected_sha256=evidence["pins"][session], now=evidence["now"])
+        boundary = proof["boundary"]
+        identities = {("namespace", value) for value in boundary["namespaces"].values()}
+        identities.update(("directory", mount["device"], mount["inode"])
+                          for mount in boundary["mounts"].values())
+        identities.add(("cgroup", proof["quota"]["inode"]))
+        if identities & private:
+            raise ValueError("Linux proof reuses another slot's allocation")
+        private.update(identities)
+        simulated |= proof["simulated"]
+    return dict(live_ready=False, checked=len(sessions),
+                reason="simulated Linux evidence" if simulated else "unauthenticated Linux evidence")

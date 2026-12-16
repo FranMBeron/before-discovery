@@ -10,7 +10,7 @@ from ledger import digest
 CODING = ("edit", "read", "test")
 MEASURE = ("raw", "stack")
 PLANNING = ("provider", "retry")
-INVALID = ("alias", "fallback", "unknown", "malformed", "crash")
+PROVIDER_CASES = ("unknown", "malformed", "crash", "alias", "fallback", "retry", "abstain")
 
 
 def same(actual, expected):
@@ -32,7 +32,7 @@ class Slot:
         self.status = self.decision = self.edit = self.submission = None
         self.ready = False
         self.retry = None
-        self.scenario = job["scenario"]
+        self.scenario = job["scenario"] if job["scenario"] in PROVIDER_CASES else None
         self.session = job["session"]
         self.harness = (policy.Harness(scratch / "c", self.session, protocol,
                                        job["input_sha256"], limits["tokens"])
@@ -88,12 +88,9 @@ class Slot:
             return dict(data_bytes=self.deps.workspace.prepare(self.home, self.raw))
         self.check_home()
         if kind in PLANNING:
-            decision = policy.scripted(payload, self.deps.mission.choose, self.scenario)
-            fault = self.scenario if self.scenario in INVALID and len(self.history) == 1 else None
-            if self.scenario == "retry" and len(self.history) == 1 and kind == "provider":
-                fault = "busy"
-            return self.deps.provider.plan(request["action"], self.session, deepcopy(payload),
-                                           decision, fault=fault, cancel=cancel)
+            return self.deps.provider.turn(
+                request["action"], self.session, deepcopy(payload), choose=self.deps.mission.choose,
+                scenario=self.scenario, retry=kind == "retry", cancel=cancel)
         if kind == "coding":
             return self.deps.workspace.perform(self.home, self.raw, payload, cancel=cancel)
         if kind == "tool":

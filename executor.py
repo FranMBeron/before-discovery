@@ -19,6 +19,7 @@ from executor_policy import BRIEF, operations
 from executor_recovery import Journal
 from executor_slot import drive, same
 from ledger import _read_object, atomic_write, digest, file_digest
+from preflight import validate_settings
 
 _FAULTS = ("retry", "retry", "retry", "abstain", "unknown", "alias", "malformed",
            "fallback", "missing_result", "missing_replay", None, None, "crash")
@@ -48,6 +49,9 @@ def _freeze(seed, adverse, nonce, deps):
         raise ValueError("invalid offline campaign parameters")
     import astropy
     import numpy
+    spec = deps.provider.identity()
+    validate_settings(spec["settings"])
+    same(spec, executor_provider.identity())
     base = Path(__file__).resolve().parent
     sources = {key: file_digest(base / (key + ".py")) for key in _MODULES}
     scenes = [deps.mission.generate(seed, block) for block in range(6)]
@@ -64,7 +68,7 @@ def _freeze(seed, adverse, nonce, deps):
                                     truth_sha256=digest(truth), scenario=scenario))
     manifest = dict(schema="offline-fits.v1", seed=seed, adverse=adverse, nonce=nonce,
                     versions=[sys.version, numpy.__version__, astropy.__version__],
-                    brief=BRIEF, provider=deps.provider.identity(), sources=sources,
+                    brief=BRIEF, provider=spec, sources=sources,
                     dependencies=deps.identity(), limits=meter.LIMITS.copy(),
                     interfaces={arm: operations(arm != "A") for arm in "ABC"},
                     preflight=meter.preflight(), assignments=assignments)
@@ -115,8 +119,9 @@ def _report(deps, manifest, scenes, slots, journals):
         outcome = journal.outcome
         status = outcome["status"]
         omission = job["scenario"] if job["scenario"] in ("missing_result", "missing_replay") else None
-        score = assess(deps.mission, raw, truth, slot.samples, slot.submission, [row for row in slot.history
-                       if row["op"] in ("edit", "test")], status, omission)
+        coding = [row for row in slot.history if row["op"] in ("edit", "test")]
+        score = assess(deps.mission, raw, truth, slot.samples, slot.submission,
+                       coding, status, omission)
         elapsed = outcome["observed"]["wall_seconds"]
         rows.append(dict(**score, block=job["block"], arm=job["arm"], session=job["session"],
                          observed=outcome["observed"], pending=status == "pending",
@@ -129,11 +134,13 @@ def _report(deps, manifest, scenes, slots, journals):
     return aggregate(rows)
 
 
-def execute(root, pin, *, mode="run", deps=Dependencies(), cancel=None, checkpoint=None):
+def execute(root, pin, *, mode="run", deps=Dependencies(), cancel=None, checkpoint=None,
+            isolation=None):
     if mode not in ("run", "resume", "verify"):
         raise ValueError("unknown offline operation")
     root = Path(root)
     with _open(root, pin, deps) as (manifest, scenes, journals):
+        boundary = meter.campaign_preflight(manifest, isolation)
         if mode == "run" and any(j.records or j.outcome for j in journals):
             raise ValueError("use resume for existing work")
         sealed = [j.outcome is not None for j in journals]
@@ -159,7 +166,7 @@ def execute(root, pin, *, mode="run", deps=Dependencies(), cancel=None, checkpoi
             same(_read_object(target), report)
         else:
             atomic_write(target, report)
-        return dict(manifest=pin, report=report, verification=verification)
+        return dict(manifest=pin, report=report, verification=verification, preflight=boundary)
 
 
 def main():
