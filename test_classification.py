@@ -107,3 +107,20 @@ class ClassificationTests(unittest.TestCase):
         self.assertEqual(primary["discordant_pairs"], 2)
         self.assertEqual((primary["left_only"], primary["right_only"]), (1, 1))
         self.assertEqual(primary["missing_pairs"], 4)
+
+    def test_later_valid_negative_does_not_erase_earlier_false_alarms(self):
+        rules = evaluator.freeze_binary("empty", 0)
+        reports = [dict(elapsed=1, report=receipt(1), replay=receipt(1)),
+                   dict(elapsed=2, report=receipt(0, 1), replay=receipt(0, 1)),
+                   dict(elapsed=3, report=receipt(0), replay=receipt(0))]
+        score = evaluator.score_submissions(rules, reports, observed())
+        self.assertTrue(score["success"])
+        self.assertEqual(score["time_to_valid"], 3)
+        self.assertEqual(score["classification"], "TN")
+        jobs = preview()["assignments"]
+        stats = evaluator.aggregate(jobs, {jobs[0]["workspace"]: score})["arms"][jobs[0]["arm"]]
+        self.assertEqual(stats["classifications"]["TN"], 1)
+        self.assertEqual(stats["submissions"], 3)
+        self.assertEqual(stats["nominal_false_positives"], 1)
+        self.assertEqual(stats["control_false_positives"], 1)
+        self.assertEqual(stats["missing_results"], 5)

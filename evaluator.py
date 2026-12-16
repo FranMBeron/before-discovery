@@ -224,8 +224,19 @@ def _arm_summary(rows):
     except OverflowError as exc:
         raise ValueError("aggregate cost exceeds numeric range") from exc
     total = subtotal if len(known) == count else None
+    submissions = [item for row in rows for item in row["submissions"] or ()]
+    binary = [item for item in submissions if item["classification"] is not None]
+    controls = [item["control_false_positives"] for item in submissions
+                if item["control_false_positives"] is not None]
     return {
         "assigned": count, "successes": successes, "success_rate": successes / count,
+        # Report every attempted false alarm, even when a later submission
+        # supplies the first verified result. Preserve unknown denominators.
+        "submissions": len(submissions),
+        "binary_submissions": len(binary),
+        "observed_controls": len(controls),
+        "nominal_false_positives": sum(r["classification"] == "FP" for r in binary) if binary else None,
+        "control_false_positives": sum(controls) if controls else None,
         "missing_results": sum(row["observation"] is None for row in rows),
         "missing_replays": sum(row["replay_success"] is None for row in rows),
         "classifications": {code: sum(row["classification"] == code for row in rows)
