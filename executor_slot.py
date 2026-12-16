@@ -169,6 +169,10 @@ class Slot:
                 raise ValueError("unexpected workspace")
             self.deps.workspace.verify(self.home, self.raw)
 
+    @property
+    def probes(self):
+        return [r["dx"] for r in self.samples]
+
     def outcome(self, status, overhead):
         usage = resources.total(self.charges + [overhead])
         return dict(status=status, observed=usage, overhead=overhead,

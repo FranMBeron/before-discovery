@@ -161,12 +161,12 @@ def _report(deps, manifest, scenes, slots, journals):
         # evaluator receives no fault profile or suggested failure label.
         submission = None if job["scenario"] == "missing_result" else slot.submission
         observations = None if job["scenario"] == "missing_replay" else slot.samples
-        coding = [row for row in slot.history if row["op"] in ("edit", "test")]
+        coding = [row for row in slot.history if row["op"] in ("edit", "test", "restore")]
         score = assess(deps.mission, raw, truth, observations, submission, coding, status)
         elapsed = outcome["observed"]["wall_seconds"]
         rows.append(dict(**score, block=job["block"], arm=job["arm"], session=job["session"],
                          observed=outcome["observed"], pending=status == "pending",
-                         tests=tests, probes=[r["dx"] for r in slot.samples],
+                         tests=tests, probes=slot.probes,
                          time_to_valid=elapsed if score["success"] else None,
                          censored_at=None if score["success"] else elapsed,
                          actions=len(journal.records), retries=sum(

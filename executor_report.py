@@ -9,7 +9,7 @@ def calibrated(history):
     passed = False
     for row in history:
         result = row["result"]
-        if row["op"] == "edit":
+        if row["op"] in ("edit", "restore"):
             current = result["digest"]
             passed = False
         elif row["op"] == "test":
