@@ -230,12 +230,20 @@ class PlannerTransport(ABC):
                     pipe = key.fileobj
                     if pipe is proc.stdin:
                         if context:
-                            context = context[os.write(key.fd, context):]
+                            try:
+                                context = context[os.write(key.fd, context):]
+                            except BlockingIOError:
+                                # Readiness can change before nonblocking I/O.
+                                # Poll the same pipe under the original deadline.
+                                continue
                         if not context:
                             poll.unregister(pipe)
                             pipe.close()
                         continue
-                    chunk = os.read(key.fd, min(16384, max_bytes + 1))
+                    try:
+                        chunk = os.read(key.fd, min(16384, max_bytes + 1))
+                    except BlockingIOError:
+                        continue
                     if not chunk:
                         poll.unregister(pipe)
                         if pipe is proc.stdout:

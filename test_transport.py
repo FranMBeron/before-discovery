@@ -1,6 +1,7 @@
 """Invented planner turns only. No external models, account or campaigns."""
 from copy import deepcopy
 import json
+import os
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -21,6 +22,38 @@ def context(**updates):
 class OfflineTurns(unittest.TestCase):
     def setUp(self):
         self.provider = Fixture()
+
+    def test_temporary_backpressure_keeps_one_process_and_one_bill(self):
+        # A descriptor can stop being ready after a selector event. Simulate
+        # EAGAIN on both sides of the same in-flight grant, then a short write.
+        from transport import _Process
+        original = _Process._exchange
+        seen = []
+
+        def exchange(process, proc, context, deadline):
+            read, write = os.read, os.write
+
+            def input_pipe(fd, data):
+                if fd == proc.stdin.fileno() and "write" not in seen:
+                    seen.append("write")
+                    raise BlockingIOError
+                return write(fd, data[:101])
+
+            def output_pipe(fd, size):
+                if fd == proc.stdout.fileno() and "read" not in seen:
+                    seen.append("read")
+                    raise BlockingIOError
+                return read(fd, size)
+            with patch("os.write", input_pipe), patch("os.read", output_pipe):
+                return original(process, proc, context, deadline)
+
+        view = context(brief="a" * 3000)
+        with patch.object(_Process, "_exchange", exchange), \
+                patch("subprocess.Popen", wraps=subprocess.Popen) as launch:
+            receipt = self.provider.turn("bounded", "trial", view)
+        self.assertEqual(launch.call_count, 1)
+        self.assertEqual(seen, ["write", "read"])
+        self.provider.validate(receipt, "bounded", "trial", view)
 
     def test_two_doubles_one_caller_and_fresh_children(self):
         spawned = []
