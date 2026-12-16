@@ -1,3 +1,84 @@
+# Offline autonomy handoff · 2026-12-16 · 19:01:20 ART · harness-abc
+
+The authorized window started at 18:14:11 ART. The reserved verification
+period begins at 19:32:11 and the absolute stop is 19:44:11. Verification
+finished early. This supersedes all older windows. Base `624007e` had 439
+tests. The integrator and seven native peers were all running concurrently.
+No cap or second wave was needed. All seven peers completed their assignments
+and independent review. The last changes after the verified revision are
+engineering notes only.
+
+| Gate | Status | Owners, reviewers and local SHA | Reproduced evidence | Boundary |
+|---|---|---|---|---|
+| 1 · Autonomy | PASS | autonomy, statistics, integrator · 18674ba 8a4fd18 | `test_autonomy`, `test_investigation`. Same brief, different measurement and project order. Opposite evidence changes the next action. Replayed revision, abandonment, stop, abstention and budget exhaustion | Two deterministic doubles demonstrate software flexibility only |
+| 2 · Projects | PASS | workspace, transport · eed2c48 2aba94d | `test_project`. Both JSON files, all 16 diagnostic masks, versioned edits, failed tests, repair, retest and restore. A later restore requires a fresh test | Prewritten Python only, shared local UID |
+| 3 · Transport | PASS | transport, autonomy, integrator · 5c394a2 99ee253 8626115 | `test_transport`, `test_investigation`. Verified frozen settings, context, usage, retry scope and cancellation. Partial pipe I/O retained one child and bill. Returned objects cannot change the approved action | Invented token units, prices and model identity |
+| 4 · Linux | PASS | deployment, workspace · 3ceece3 | `python3 -B -S -m deployment`, `test_deployment`. 18 private profiles, isolated evaluator, parsed cgroup observations, negative network and mount probes, supervision and independent commitment checks | Inert definitions and simulated custody. See [runbook](deploy/README.md) |
+| 5 · Generated fields | PASS | fits, audit, integrator · 6c61c1f c46d073 | `test_synthetic_fields`, `test_integration_audit`. A received raw pixels. B/C had the same additional stack. 2,016 independently compared reductions on 336 generated fields matched after signed-zero and masked-peak corrections | Canonical invented FITS subset only |
+| 6 · Analysis | PASS | statistics, deployment, integrator · 85c8cd6 8eb3583 7dc5565 | `test_preregistration`. Frozen C−B primary and secondary B−A/C−A, paired intervals, costs, censoring and seeded power. Independent checks separated delivery time from sealing and excluded cancelled reservations from retries | [Preregistration](PREREGISTRATION.md) is illustrative. No evidence of model performance |
+| 7 · Audit | PASS | audit, fits, transport, statistics · 985a3e2 92cd39d 8626115 | `test_integration_audit` plus independent interruption and drift checks. Thirty mutated provider replies across both controllers could not redirect grants. Reopened with provider, worker and subprocess calls disabled | Coordinated replacement of local journals and anchors requires independent protection |
+| 8 · Executor | PASS | integrator · e8fa3c0 f12ca8b 0dbf7b2 656ac40 | Same committed Python inventory for both seeds. Four open cycles, 72 assignments, 852 unique claims checked against exclusive dispatch files, 10 controller exits, eight reopens and eight independent replays | [Offline entry point and interfaces](ARCHITECTURE.md#open-investigation-path) |
+| Real use | BLOCKED | All participants | No external research, network, model service, deployment, install or push. No transition to a live run | Requires separate authorization and independently verified server controls |
+
+### Final verification
+
+Both exports used `656ac402ccdf0a49b57153cfd9a446da75b7be7c`, 151 Python
+files, inventory SHA-256 `07f7e4b616997380b0ab8ed39577d41cacddf3de59bdb43b334b95f818ea3eec`.
+Each included the historical checks as well as the new path. Standard Python
+skips optional science dependencies. The venv runs every discovered test.
+
+| Check | System Python | Local venv |
+|---|---|---|
+| Before edits | 439 discovered, 42 skipped, 127.783 s | 439 passed, 148.094 s |
+| After all fixes | 528 discovered, 43 skipped, 205.204 s | 528 passed, 225.792 s |
+| Clean export 101 | 528 discovered, 43 skipped, 250.292 s | 528 passed, 246.257 s |
+| Clean export 202 | 528 discovered, 43 skipped, 226.602 s | 528 passed, 262.265 s |
+
+```sh
+python3 -m unittest -v
+.venv/bin/python -m unittest -v
+python3 -m benchmark
+tmp=$(mktemp -d)
+python3 -m bd demo --report "$tmp/report.json"
+python3 -m bd replay --report "$tmp/report.json"
+python3 -B -S verify_offline.py --science --seed 101
+python3 -B -S verify_offline.py --science --seed 202
+git diff --check 624007e HEAD
+git diff --check
+```
+
+The preview had 18 assignments and six orders. The 523-byte fresh demo
+matched on replay. A separate standard-library CLI exercise on seed 374901
+produced identical reports on run, resume and verify.
+
+| New path | Claims | Verified fixtures / assigned | Verified step counts | Verified shifts outside the old three choices |
+|---|---:|---:|---|---|
+| 101 survey | 258 | 18 / 18 | 6, 7 | −6, −2, 1, 10 |
+| 101 faulted | 163 | 8 / 18 | 6, 7 | −6, −2 |
+| 202 partition | 264 | 18 / 18 | 6, 7, 8 | −11, −3, 1, 5 |
+| 202 faulted | 167 | 8 / 18 | 6, 7, 8 | −3, 1 |
+
+All six orders and all six pairs per contrast survived each cycle. Each
+adverse cycle retained seven pending claims, one abstention, one missing
+result and one missing replay. Three billed transient replies per adverse
+cycle used one authorized retry each. Unknown costs remain unknown. Elapsed
+time lost since the last sample on abrupt exit is unobserved.
+
+A preliminary concurrent 202 diagnostic had one unexpected pending claim.
+It was never resubmitted in that session. Fresh sequential and concurrent
+diagnostics and the final clean export did not reproduce it. A separate
+forced pipe-backpressure regression was fixed, with no established causal
+link. No normal claim remained pending in either final export.
+
+### Deferred server work
+
+Independently build and attest images and dependency hashes. Verify actual
+Linux namespace, cgroup, mount, network and evaluator isolation. Establish
+external custody, trusted time and supervision, enforce billing ceilings
+and verify the exact resolved model with no fallback. Separately freeze
+authorized inputs, blind keys, task family, repetition plan and scientific
+criteria. None of those actions is authorized by this handoff.
+
 # Committed export milestone · 18:59:21 ART · 2026-12-16 · harness-abc 656ac40
 
 Window 18:14:11–19:44:11 ART. Verification-only cutoff 19:32:11.
