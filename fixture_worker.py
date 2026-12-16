@@ -1,0 +1,82 @@
+"""Trusted, single-use arithmetic fixture for the offline process controller."""
+import json
+from pathlib import Path
+import sys
+
+
+def _run(request):
+    from ledger import digest, file_digest
+    from mock_provider import ScriptedProvider
+
+    inputs = request["inputs"]
+    input_hash = digest(inputs)
+    if input_hash != request["input_sha256"]:
+        raise ValueError("changed input")
+    route = request["route"]
+    ceiling = request["limits"]["tokens"]
+    if route not in ("raw", "tools", "runtime") or ceiling < 2:
+        raise ValueError("unsupported fixture request")
+
+    tools = runtime = None
+    if route in ("tools", "runtime"):
+        from fixture_tools import SyntheticTools
+        tools = SyntheticTools(inputs)
+    if route == "runtime":
+        from harness.runtime import Runtime
+        from harness.planning import Policy
+        runtime = Runtime(Path("scratch/state.json"), request["session"],
+                          request["protocol_sha256"], tools, ceiling, Policy(1, 512, 2))
+        plan = runtime.reserve_next()
+        if plan is None or plan.kind != "plan" or plan.tokens != 2:
+            raise ValueError("missing planning reservation")
+
+    # All arms receive the same one-shot script and raw brief. Only C adds context.
+    prompt = json.dumps({"brief": request["brief"], "inputs": inputs}, sort_keys=True)
+    if runtime is not None:
+        prompt += plan.payload["context"]
+    provider = ScriptedProvider([{"index": 0}])
+    reply, used = provider.propose(prompt, 2)
+    if (type(used) is not int or used != 2 or type(reply) is not dict
+            or digest(reply) != digest({"index": 0})):
+        raise ValueError("invalid scripted receipt")
+    index = reply["index"]
+    if tools is None:
+        result = {"value": sum(inputs["samples"][index:index + 2]),
+                  "control": sum(inputs["controls"][index:index + 2])}
+    else:
+        action = {"name": "pair_sum.v1", "arguments": {"input_sha256": input_hash, "index": index}}
+        if runtime is not None:
+            proposal = dict(action, refs=[], max_tokens=1, prediction=0, stop="always")
+            runtime.submit(plan.action, used, proposal)
+            work = runtime.reserve_next()
+            if work is None or work.kind != "tool":
+                raise ValueError("missing tool reservation")
+            action = work.payload
+        result = tools.execute(action["name"], action["arguments"])
+        if runtime is not None:
+            runtime.reconcile(work.action, 0, {"result": result})
+            if runtime.status != "complete" or runtime.remaining != ceiling - used:
+                raise ValueError("unreconciled fixture")
+            result = runtime.result
+
+    return {
+        "request_sha256": digest(request), "simulated_tokens": used,
+        "state_sha256": file_digest("scratch/state.json") if runtime is not None else None,
+        "report": dict(result, evidence_sha256=digest(result)),
+    }
+
+
+def _main():
+    code = Path(__file__).resolve().parent
+    if not (sys.flags.isolated and sys.flags.no_site and sys.flags.dont_write_bytecode
+            and code == Path.cwd() / "code"):
+        raise ValueError("expected an isolated temporary worker copy")
+    # Only the staged allowlist augments the isolated interpreter's standard library.
+    sys.path.insert(0, str(code))
+    request = json.loads(sys.stdin.buffer.read(4096))
+    packet = _run(request)
+    sys.stdout.buffer.write(json.dumps(packet, sort_keys=True, allow_nan=False).encode())
+
+
+if __name__ == "__main__":
+    _main()

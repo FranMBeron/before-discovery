@@ -1,0 +1,247 @@
+"""Measured, serial offline check over trusted arithmetic fixtures only.
+
+Temporary copies and distinct interpreters reduce accidental state sharing.
+The children run as the same user, with no filesystem or network sandbox.
+There is no entry point for participant code, live providers or real inputs.
+"""
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import selectors
+import signal
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import time
+from uuid import uuid4
+
+from benchmark import preview, validate_preview
+from evaluator import _evidence_valid, aggregate, freeze, score
+from ledger import digest, file_digest
+from observer import Observer
+
+
+_BASE = ("fixture_worker.py", "ledger.py", "mock_provider.py")
+_TOOLS = ("fixture_tools.py", "tool_registry.py")
+_RUNTIME = tuple("harness/" + name + ".py" for name in (
+    "__init__", "budget", "checkpoint", "domain", "jsonutil", "memory", "planning", "runtime"))
+_ROUTES = {"A": "raw", "B": "tools", "C": "runtime"}
+_PRIVATE = ("home", "scratch", "cache", "conversation")
+_MAX_OUTPUT = 4096
+
+
+def _sources():
+    """Freeze one trusted source image before any trial starts."""
+    base = Path(__file__).resolve().parent
+    files = {}
+    for name in _BASE + _TOOLS + _RUNTIME:
+        path = base / name
+        if path.resolve() != path or not path.is_file():
+            raise ValueError("expected regular fixture sources")
+        files[name] = path.read_bytes()
+    return files
+
+
+def _stage(root, files):
+    for directory in _PRIVATE:
+        (root / directory).mkdir(mode=0o700)
+    for name, data in files.items():
+        path = root / "code" / name
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with path.open("xb") as stream:
+            stream.write(data)
+        path.chmod(0o400)
+
+
+def _check_workspace(root, files, checkpoint=False):
+    """Reject unexpected state, including changed source and symlink substitutions."""
+    directories = {Path(name) for name in _PRIVATE} | {Path("code")}
+    staged = {Path("code") / name: data for name, data in files.items()}
+    directories.update(path.parent for path in staged)
+    allowed = directories | staged.keys()
+    if checkpoint:
+        allowed.add(Path("scratch/state.json"))
+    if root.is_symlink() or {p.relative_to(root) for p in root.rglob("*")} != allowed:
+        raise ValueError("unexpected workspace contents")
+    for name in allowed:
+        path = root / name
+        if path.is_symlink() or (not path.is_dir() if name in directories else not path.is_file()):
+            raise ValueError("invalid workspace entry")
+        if name in staged and (path.stat().st_size != len(staged[name])
+                               or path.read_bytes() != staged[name]):
+            raise ValueError("changed worker source")
+
+
+def _collect(child, deadline):
+    """Bound stdout while reading. Reap exactly this PID for independent CPU usage."""
+    output = bytearray()
+    status = "timeout"
+    with selectors.DefaultSelector() as selector:
+        selector.register(child.stdout, selectors.EVENT_READ)
+        while time.monotonic() < deadline:
+            if not selector.get_map():
+                # EOF can precede termination. Keep the same deadline through exit.
+                pid, result, usage = os.wait4(child.pid, os.WNOHANG)
+                if pid:
+                    child.returncode = os.waitstatus_to_exitcode(result)
+                    return ("crash" if child.returncode else "ok"), bytes(output), usage
+                time.sleep(0.001)
+                continue
+            if selector.select(max(0, deadline - time.monotonic())):
+                chunk = os.read(child.stdout.fileno(), _MAX_OUTPUT + 1 - len(output))
+                if not chunk:
+                    selector.unregister(child.stdout)
+                output.extend(chunk)
+                if len(output) > _MAX_OUTPUT:
+                    status = "rejected"
+                    break
+    os.kill(child.pid, signal.SIGKILL)
+    _, result, usage = os.wait4(child.pid, 0)
+    child.returncode = os.waitstatus_to_exitcode(result)
+    return status, b"", usage
+
+
+def _launch(root, request, deadline):
+    env = {"HOME": str(root / "home"), "TMPDIR": str(root / "scratch"),
+           "XDG_CACHE_HOME": str(root / "cache")}
+    command = [str(Path(sys.executable).resolve()), "-I", "-S", "-B", "code/fixture_worker.py"]
+    # Hand off an already-open read-only descriptor with no remaining pathname.
+    path = root / "request.json"
+    with path.open("xb") as stream:
+        stream.write(json.dumps(request, allow_nan=False).encode())
+    with path.open("rb") as source:
+        path.unlink()
+        with subprocess.Popen(command, cwd=root, env=env, stdin=source, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, close_fds=True) as child:
+            try:
+                status, output, usage = _collect(child, deadline)
+            except BaseException:
+                child.kill()
+                raise
+            return status, output, usage.ru_utime + usage.ru_stime
+
+
+def _receipt(output, request_hash, request, root):
+    packet = json.loads(output)
+    if (type(packet) is not dict or packet.keys() != {
+            "request_sha256", "simulated_tokens", "report", "state_sha256"}
+            or json.dumps(packet, sort_keys=True, allow_nan=False).encode() != output
+            or packet["request_sha256"] != request_hash
+            or type(packet["simulated_tokens"]) is not int or packet["simulated_tokens"] != 2
+            or not _evidence_valid(packet["report"])):
+        raise ValueError("invalid worker receipt")
+    if request["route"] == "runtime":
+        from fixture_tools import SyntheticTools
+        from harness.planning import Policy
+        from harness.runtime import Runtime
+        # Read back the closed checkpoint for this exact session. No dispatch.
+        state = root / "scratch/state.json"
+        if not 0 < state.stat().st_size <= 65536 or packet["state_sha256"] != file_digest(state):
+            raise ValueError("changed checkpoint")
+        ceiling = request["limits"]["tokens"]
+        replay = Runtime(state, request["session"], request["protocol_sha256"],
+                         SyntheticTools(request["inputs"]), ceiling, Policy(1, 512, 2), resume=True)
+        if (replay.status != "complete" or replay.remaining != ceiling - packet["simulated_tokens"]
+                or digest(replay.result) != packet["report"]["evidence_sha256"]):
+            raise ValueError("worker report differs from checkpoint")
+    elif packet["state_sha256"] is not None:
+        raise ValueError("unexpected checkpoint")
+    return packet
+
+
+def _trial(job, request, image):
+    start = time.monotonic()
+    cpu = time.thread_time()
+    limits = request["limits"]
+    observer = Observer(limits)
+    deadline = start + limits["wall_seconds"]
+    arm = job["arm"]
+    if (arm not in _ROUTES or request["route"] != _ROUTES[arm] or job["tools"] is not (arm in "BC")
+            or job["harness"] is not (arm == "C")):
+        raise ValueError("inconsistent dispatch")
+    names = _BASE + (_TOOLS if arm in "BC" else ()) + (_RUNTIME if arm == "C" else ())
+    files = {name: image[name] for name in names}
+    # No child cost before dispatch. A lost measurement after dispatch is unknown.
+    worker_cpu = 0.0
+    dispatched = False
+    packet = {}
+    try:
+        with TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            _stage(root, files)
+            _check_workspace(root, files)
+            if time.monotonic() >= deadline:
+                status = "timeout"
+            elif limits["tokens"] < 2 or time.thread_time() - cpu >= limits["cpu_seconds"]:
+                status = "budget_exhausted"
+            else:
+                request_hash = digest(request)
+                worker_cpu = None
+                dispatched = True
+                status, output, worker_cpu = _launch(root, request, deadline)
+                if status == "ok":
+                    _check_workspace(root, files, checkpoint=arm == "C")
+                    packet = _receipt(output, request_hash, request, root)
+    except (ValueError, RecursionError):
+        status = "rejected"
+    except OSError:
+        status = "crash"
+    elapsed = time.monotonic() - start
+    controller_cpu = time.thread_time() - cpu
+    total_cpu = None if worker_cpu is None else worker_cpu + controller_cpu
+    if elapsed > limits["wall_seconds"]:
+        status = "timeout"
+    elif total_cpu is not None and total_cpu > limits["cpu_seconds"]:
+        status = "budget_exhausted"
+    # Only locally measured quantities enter the common observer. In particular
+    # the fixture's simulated tokens are not measurements of provider usage.
+    # One attempted scripted-provider process per dispatch, even on lost output.
+    observer.record("provider" if dispatched else "setup", elapsed,
+                    usage={"cpu_seconds": total_cpu}, status=status)
+    observer.record("finish", elapsed, status=status)
+    row = {
+        "workspace": job["workspace"], "block": job["block"], "arm": arm,
+        "session": request["session"], "input_sha256": request["input_sha256"],
+        "status": status, "wall_seconds": elapsed, "worker_cpu_seconds": worker_cpu,
+        "controller_cpu_seconds": controller_cpu, "simulated_tokens": packet.get("simulated_tokens"),
+        "report": packet.get("report"), "state_sha256": packet.get("state_sha256"),
+    }
+    return row, observer.summary()
+
+
+def measured_cycle(seed=42):
+    """Run only the 18 generated assignments. Return telemetry and blinded scores."""
+    start = time.monotonic()
+    cpu = time.thread_time()
+    plan = preview(seed)
+    validate_preview(plan)
+    image = _sources()
+    source_hash = digest({name: sha256(data).hexdigest() for name, data in image.items()})
+    shared = plan["shared"]
+    values = bytes.fromhex(digest(["arithmetic-input-v1", seed]))
+    inputs = {"samples": list(values[:3]), "controls": [values[3], -values[3], values[4]]}
+    input_hash = digest(inputs)
+    brief = "Sum the first pair of samples and the first pair of controls."
+    protocol_hash = digest([plan["shared_sha256"], brief, input_hash, source_hash])
+    # Independent arithmetic on the original arrays, outside participant processes.
+    truth = {"value": inputs["samples"][0] + inputs["samples"][1],
+             "control": inputs["controls"][0] + inputs["controls"][1]}
+    rules = freeze(shared["task"], truth["value"], truth["control"])
+    replay = dict(truth, evidence_sha256=digest(truth))
+    prep = {"wall_seconds": time.monotonic() - start, "cpu_seconds": time.thread_time() - cpu}
+    rows = []
+    scores = {}
+    for job in plan["assignments"]:
+        request = {
+            "session": uuid4().hex, "route": _ROUTES[job["arm"]],
+            "protocol_sha256": protocol_hash, "limits": shared["limits"], "brief": brief,
+            "inputs": inputs, "input_sha256": input_hash,
+        }
+        row, observation = _trial(job, request, image)
+        rows.append(row)
+        scores[job["workspace"]] = score(rules, row["report"], observation, replay)
+    return {"mode": "measured-synthetic-check", "live_ready": False,
+            "plan_sha256": digest(plan), "input_sha256": input_hash,
+            "source_sha256": source_hash, "protocol_sha256": protocol_hash, "preparation": prep,
+            "rows": rows, "summary": aggregate(plan["assignments"], scores)}
