@@ -1,16 +1,17 @@
-"""Offline declaration checks for one frozen, six-block pilot.
+"""Legacy preview declarations and shared snapshot validation.
 
 The caller supplies an independently recorded SHA-256 commitment to the entire
 specification, including the preview's seed, assignments and resource ceilings.
 Paths describe a POSIX server. This checks declarations only. It cannot verify
 artifacts, model availability, resolved paths or the truth of attestations.
+Use campaign.validate_campaign for the independent byte and workspace checks.
 There is no execution or launch interface.
 """
 from datetime import date
 from pathlib import PurePosixPath
 import re
 
-from benchmark import validate_preview
+from harness.jsonutil import check_json
 from ledger import digest
 
 
@@ -89,6 +90,17 @@ def _model(model, shared):
             raise ValueError("invalid sampling parameter")
 
 
+def validate_settings(settings):
+    """Shared strict snapshot contract for campaign and planner receipts."""
+    check_json(settings)
+    _model(settings, {"model": "gpt-6.3-astra", "effort": "high",
+                      "tier": "standard", "limits": {}})
+    # A missing sampling control must be declared unavailable. No other
+    # setting, in particular fallback or billing, may be waived by a name.
+    if set(settings["unobservable"]) - settings["sampling"].keys():
+        raise ValueError("unknown provider settings cannot be frozen")
+
+
 def _path(value):
     if type(value) is not str or not re.fullmatch(r"/[A-Za-z0-9._/-]+", value):
         raise ValueError("expected an absolute server path")
@@ -129,6 +141,8 @@ def _isolation(isolation, assignments):
 
 def validate_freeze(spec, expected_sha256):
     """Raise ValueError for a changed, incomplete or inconsistent pilot declaration."""
+    from benchmark import validate_preview
+
     _hash(expected_sha256)
     _fields(spec, {"schema", "plan", "repetitions", "inputs", "model", "environment", "isolation"})
     if type(spec["schema"]) is not int or spec["schema"] != 1:
