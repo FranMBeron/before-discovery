@@ -1,4 +1,5 @@
 """Replay an opaque participant transcript and independently remeasure generated data."""
+from hashlib import sha256
 import json
 import math
 
@@ -136,7 +137,11 @@ def verify_transcript(request, records, final):
         else:
             if reply.get("op") != "reduce" or reply.get("unit") != "adu":
                 raise ValueError("expected ordinary array reduction")
-            _expect(reply["boxes"], [[9+i+dx, 11, 3, 3] for i in range(5)])
+            sigma = ["mad_all", 1.4826, "*"]
+            _expect(reply, dict(op="reduce", boxes=[[9+i+dx, 11, 3, 3] for i in range(5)],
+                                unit="adu", outputs={
+                                    "flux": ["total", "count", "median_all", "*", "-", "mean"],
+                                    "uncertainty": sigma + sigma + ["*", "count", "*", "sum", "sqrt", 5, "/"]}))
             _, result = take("coding", reply)
         if result.keys() != {"unit", "flux", "uncertainty"} or result["unit"] != "adu":
             raise ValueError("invalid measurement")
@@ -154,6 +159,64 @@ def verify_transcript(request, records, final):
     return decisions(reference(request["inputs"], [0, previous[-1][0]]))
 
 
+def _check_readback(request, checkpoint, records, final):
+    """Bind the independent controller's previously validated readback to the transcript."""
+    if request["route"] != "runtime":
+        if checkpoint is not None or final["state_sha256"] is not None:
+            raise ValueError("unexpected private state")
+        return
+    if (type(checkpoint) is not str or len(checkpoint) > 131072
+            or sha256(checkpoint.encode()).hexdigest() != final["state_sha256"]):
+        raise ValueError("foreign state commitment")
+    body = json.loads(checkpoint)
+    signature = body.pop("sha256")
+    if (signature != digest(body) or body["trial_id"] != request["session"]
+            or body["input_sha256"] != request["input_sha256"]
+            or body["token_limit"] != request["limits"]["tokens"]):
+        raise ValueError("foreign checkpoint")
+    claims = [r for r in records if "claim" in r["payload"] and r["receipt"]["status"] == "ok"]
+    if len(claims) != len(body["records"]):
+        raise ValueError("incomplete private records")
+    for claim, saved in zip(claims, body["records"]):
+        payload = claim["payload"]
+        result = claim["receipt"]["result"]
+        if saved["key"] != payload["claim"]:
+            raise ValueError("cross-trial claim")
+        if claim["kind"] in ("provider", "retry"):
+            _expect(payload["prompt"]["context"], saved["proposal"]["context"])
+            _expect(saved["receipt"], dict(proposal=result))
+            _expect(saved["used"], 2)
+        else:
+            _expect(saved["proposal"]["arguments"], payload["arguments"])
+            _expect(saved["receipt"], dict(result=result))
+            _expect(saved["used"], 0)
+
+
+def _closeout(request, row, final):
+    records = row["records"]
+    allowed = {"status", "state_sha256", "report" if row["status"] == "ok" else "reason"}
+    if (final.keys() != allowed or row["terminal_cause"] != final.get("reason", "submitted")
+            or records[0]["kind"] != "setup" or records[-1]["kind"] != "orchestration"):
+        raise ValueError("unexpected terminal state")
+    raw_bytes = len(json.dumps(request, sort_keys=True, separators=(",", ":")).encode())
+    reads = 0
+    for i, r in enumerate(records):
+        receipt = r["receipt"]
+        usage = receipt["usage"]
+        if (r["kind"] in ("setup", "orchestration") and receipt["status"] != "ok"
+                or i > 0 and r["kind"] == "setup" or usage["memory_bytes"] <= 0
+                or i == 0 and (usage["cpu_seconds"] <= 0 or usage["bytes_read"] != raw_bytes)
+                or i != len(records) - 1 and usage["bytes_transferred"] <= 0):
+            raise ValueError("inconsistent charged action")
+        if r["kind"] == "orchestration" and i != len(records)-1:
+            _expect(r["payload"], {"restart": 1})
+            _expect(receipt["result"], {"generation": 1})
+        reads += usage["bytes_read"]
+    if reads != raw_bytes * (1 + row["generation"]):
+        raise ValueError("unexpected raw input volume")
+    _check_readback(request, row["checkpoint"], records, final)
+
+
 def assess(request, row, expected, *, missing_replay=False):
     observation = observe(row, request["protocol_sha256"], request["limits"])
     submissions = []
@@ -169,6 +232,7 @@ def assess(request, row, expected, *, missing_replay=False):
                             math.fsum(r["receipt"]["seconds"] for r in records[:-1]),
                             rel_tol=0, abs_tol=1e-9):
             raise ValueError("submission does not match action clock")
+        _closeout(request, row, final)
         answer = verify_transcript(request, records, final)
         if answer is not None:
             submissions.append(dict(elapsed=row["submission_seconds"], report=final["report"],
