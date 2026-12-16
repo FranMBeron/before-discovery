@@ -3,9 +3,132 @@
 All times ART (UTC−03). Synthetic software checks only. Never launch a trial
 from this log. Keep research artifacts outside this workflow. Resume by checking
 the clock, branch, local changes and latest commit, then rerun the recorded tests.
-This block ends by 2026-12-16 04:57 ART. Integration only after 04:42.
+The latest handoff supersedes the earlier milestone notes below.
 
-## 2026-12-15 23:58
+## 2026-12-16 00:13 ART · Local handoff
+
+Engineering stopped early after integration. The three agents finished their
+disjoint implementation and review tasks. All commits are local. The last code
+commit is `ff926fa` on `harness-abc`, based on `29fba37`. Use the current
+branch tip for this log. No trial or server work is pending in the background.
+
+- Standard Python discovered 111 tests. 109 passed and two optional tests skipped.
+- The project environment passed 111 tests. The existing Astropy cache warning
+  also appeared at baseline. No settings were changed.
+- The preview produced 18 assignments. The temporary demo replay matched.
+  Synthetic cycle verification and the Git whitespace check passed.
+- The next engineering step is to review the domain-specific receipt schema
+  and independent trust anchors before any future server handoff. Keep the
+  real investigation deferred. The present fixtures establish no A/B/C result.
+
+## Reproducing the offline checks
+
+Use Python 3.9 or newer on a local POSIX filesystem from the repository root.
+The core suite uses only the standard library. The optional existing environment
+also runs the two legacy geometry tests. No account or network is required.
+
+```sh
+python3 -m unittest -v
+.venv/bin/python -m unittest -v
+python3 -m benchmark
+python3 -m unittest -v test_checkpoint test_runtime test_recovery
+python3 -m unittest -v test_preflight test_simulation test_offline_replay
+```
+
+The preview only prints assignments. The following smoke check uses a temporary
+directory for the original synthetic demo and round-trips a separate, invented
+cycle through JSON in memory. It does not access any research directory.
+
+```sh
+python3 - <<'PY'
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+from offline_replay import verify_cycle
+from simulation import simulate
+
+with TemporaryDirectory() as directory:
+    report = Path(directory) / "demo.json"
+    for command in ("demo", "replay"):
+        subprocess.run([sys.executable, "bd.py", command, "--report", report], check=True)
+snapshot = json.loads(json.dumps(simulate(seed=42), allow_nan=False))
+verify_cycle(snapshot, seed=42)
+print("Synthetic cycle verified.")
+PY
+```
+
+### Trial state and recovery
+
+- Use `Runtime(path, trial_id, protocol_sha256, registry, token_limit, policy)`
+  for fresh C state and the same arguments with `resume=True` to reopen.
+  A new file cannot overwrite an old one. The controller owns the private
+  parent directory and must supply the same frozen inputs and implementation.
+- Only a fresh `reserve_next()` request authorizes one invocation. Keep its
+  complete action ID with the worker. A pending checkpoint returns no new
+  request. Recover the original receipt instead of invoking another worker.
+  Unknown or excessive usage blocks progress until reconciled.
+- For planning, call `submit(action, used, proposal)`. A proposal specifies
+  a registered name and arguments, a prediction, local evidence references,
+  a positive token reservation and either `match` or `always` as its stop rule.
+  Invalid proposals with known usage are charged. For tool work use
+  `reconcile(action, used, {"result": {"value": 7, "control": 0}})` or
+  `{"failed": True}` for known failures. Those numbers illustrate the toy
+  schema. See `test_recovery.py` for the full two-step example.
+- The runtime rebuilds hypotheses, outcomes, trial-local references and
+  bounded JSON lines from committed records. The context bound is in UTF-8
+  bytes, excluding the controller's brief. Prioritize unresolved hypotheses,
+  their sources and failures. `complete` only means the stop rule was met.
+  The independent evaluator still checks the result and negative control.
+- Atomic replacement and directory locking protect cooperating POSIX writers.
+  Reopen after an ambiguous write or a stale-writer error. Checksums cannot
+  detect an adversary replacing a file with an earlier intact checkpoint.
+  Worker receipts need authenticated provenance outside these tests.
+
+### Protocol and trust boundaries
+
+`benchmark.preview` compiles one seeded cycle of six matched blocks. The
+controller in `simulation.py` uses a new allocation, scripted provider and
+external meter for each slot. Only A computes the toy answer directly.
+B and C both receive the same registered operation. Only C gets private
+planning state. The observer and scorer never receive C's state.
+The scripted prompt and labels are invented. A tick, token split, peak
+memory and unit cost here are test values. They cannot estimate model ability
+or the cost of a real workload. Temporary directories exercise capability
+wiring within one interpreter. They cannot confine untrusted code.
+
+`ToolRegistry` accepts trusted Python handlers at construction. Its digest
+covers versioned names and integer argument bounds. Each operation needs an
+explicit input digest. The current runtime and scoring adapter use integer
+predictions, one integer result and one integer control. A new domain needs
+a reviewed result contract and handlers before its data can be used.
+
+The neutral meter checks cumulative declared costs against every ceiling
+before calling a trusted fixture. Missing measurements remain unknown.
+Cached and reasoning tokens are subsets. Memory is a peak. Failed attempts
+retain their costs. Blinded scoring uses one submission at finish and a
+separate arithmetic check against the original input. Only aggregation joins
+arm IDs. The JSON verifier recomputes totals and paired summaries from
+trusted records. Neither replay check authenticates an external source.
+
+### Deferred server handoff
+
+`preflight.validate_freeze(spec, expected_sha256)` requires a separately
+recorded commitment. See `test_preflight.fixture()` for the exact invented
+declaration. Its date-based model identifier is a schema example. The
+checker supports one pilot cycle with illustrative preview ceilings only.
+It checks the model and settings, artifact and policy commitments, isolated
+paths, session identities and per-assignment attestations. It never launches
+work. A later operator must independently verify model availability, inputs,
+implementation hashes, enforceable limits, exclusive filesystem and process
+boundaries, receipt provenance and evaluator custody. There is no server
+runner in this increment. Research requires separate authorization from Fran.
+
+## Milestone history
+
+### 2026-12-15 23:58
 
 - Base `29fba37` on `harness-abc`. Standard Python passed 21 tests with two
   optional skips. Local virtual environment passed all 23 with a cache warning.
@@ -16,34 +139,113 @@ This block ends by 2026-12-16 04:57 ART. Integration only after 04:42.
   Exercise synthetic isolation and request cross-review before final signoff.
   No server isolation or model revision has been verified.
 
-## 2026-12-16 00:00
+### 2026-12-16 00:00
 
-Integrator committed `bc7755a`. Three registry tests passed. The only tool is a stateless sum of invented integer pairs. A must receive no registry. Durable state and assessment are under development. Memory is ready for review and its owner is moving to declarative preflight. Next bind proposals to exact inputs and local evidence.
+Integrator committed `bc7755a`. Three registry tests passed. The only tool is a
+stateless sum of invented integer pairs. A must receive no registry. Durable state
+and assessment are under development. Memory is ready for review and its owner is
+moving to declarative preflight. Next bind proposals to exact inputs and local
+evidence.
 
-## 2026-12-16 00:01
+### 2026-12-16 00:01
 
-Memory committed as `752dfb7` with seven passing tests including retries, scoped references, malformed artifacts and byte limits. Durable owner will cross-review memory and tools. Next integrate the store and consolidate JSON checks.
+Memory committed as `752dfb7` with seven passing tests including retries, scoped
+references, malformed artifacts and byte limits. Durable owner will cross-review
+memory and tools. Next integrate the store and consolidate JSON checks.
 
-## 2026-12-16 00:01
+### 2026-12-16 00:01
 
-Durable store `db14a5f` passed 14 checkpoint and budget tests. Pending actions block further work until reconciled. Local POSIX locks require cooperating writers. Checksums alone cannot detect restoration of an older intact file. Next verify the proposal boundary and recovery of planning work.
+Durable store `db14a5f` passed 14 checkpoint and budget tests. Pending actions block
+further work until reconciled. Local POSIX locks require cooperating writers.
+Checksums alone cannot detect restoration of an older intact file. Next verify the
+proposal boundary and recovery of planning work.
 
-## 2026-12-16 00:02
+### 2026-12-16 00:02
 
-Proposal validation `3508701` passed three tests. Durable reviewed memory and synthetic tools and now owns offline workspace allocation. The integrator will share strict JSON validation and derive memory only from reconciled receipts. Assessment is in review.
+Proposal validation `3508701` passed three tests. Durable reviewed memory and
+synthetic tools and now owns offline workspace allocation. The integrator will share
+strict JSON validation and derive memory only from reconciled receipts. Assessment
+is in review.
 
-## 2026-12-16 00:02
+### 2026-12-16 00:02
 
-Integrator consolidated strict JSON validation in `2dd1dae` (18 related tests passed). Memory owner delivered `4b08be8` (seven preflight tests passed) and is reviewing checkpoint integrity. Dated revision strings are invented examples. Declarations cannot verify isolation, files or model availability. Next integrate neutral accounting and C replay.
+Integrator consolidated strict JSON validation in `2dd1dae` (18 related tests
+passed). Memory owner delivered `4b08be8` (seven preflight tests passed) and is
+reviewing checkpoint integrity. Dated revision strings are invented examples.
+Declarations cannot verify isolation, files or model availability. Next integrate
+neutral accounting and C replay.
 
-## 2026-12-16 00:03
+### 2026-12-16 00:03
 
-Assessment delivered external observer `31d2eaa` and blinded evaluator `1ad6bfa`. Eleven tests passed. Only one final submission is scored per synthetic trial. Assessment is reviewing preflight and allocation. Memory review reproduced a deeply nested payload that can prevent closing a reservation and is adding a depth bound and regression test. Next verify replay without a provider.
+Assessment delivered external observer `31d2eaa` and blinded evaluator `1ad6bfa`.
+Eleven tests passed. Only one final submission is scored per synthetic trial.
+Assessment is reviewing preflight and allocation. Memory review reproduced a deeply
+nested payload that can prevent closing a reservation and is adding a depth bound
+and regression test. Next verify replay without a provider.
 
-## 2026-12-16 00:05
+### 2026-12-16 00:05
 
-Cross-review led to depth and pin checks `9695686`, strict plan and unobservable fields `d756d9c`, and workspace allocation `9954038`. Forty related tests passed. Only the controller sees allocation paths. OS isolation remains untested. Durable is hardening assessment, memory is building a scripted provider and assessment is reviewing the integrated runtime. Next simulate a full cycle with separate temporary directories.
+Cross-review led to depth and pin checks `9695686`, strict plan and unobservable
+fields `d756d9c`, and workspace allocation `9954038`. Forty related tests passed.
+Only the controller sees allocation paths. OS isolation remains untested. Durable is
+hardening assessment, memory is building a scripted provider and assessment is
+reviewing the integrated runtime. Next simulate a full cycle with separate temporary
+directories.
 
-## 2026-12-16 00:06
+### 2026-12-16 00:06
 
-`dafb3d8` prevents credit for missing attempts, aliased replay or edited outcome flags. `35bd1d1` adds the scripted provider. `7485748` binds planning and operation receipts to C state. All 25 related tests passed. Assessment found input drift and submission retry issues, fixed before commit. Worker receipts are trusted during recovery and independently checked at evaluation. Next integrate the neutral synthetic cost gate (assessment), adversarial recovery (memory) and a complete fixture cycle (integrator).
+`dafb3d8` prevents credit for missing attempts, aliased replay or edited outcome
+flags. `35bd1d1` adds the scripted provider. `7485748` binds planning and operation
+receipts to C state. All 25 related tests passed. Assessment found input drift and
+submission retry issues, fixed before commit. Worker receipts are trusted during
+recovery and independently checked at evaluation. Next integrate the neutral
+synthetic cost gate (assessment), adversarial recovery (memory) and a complete
+fixture cycle (integrator).
+
+### 2026-12-16 00:08
+
+Memory added two adversarial recovery tests in `e9541cc`. Assessment added a
+synthetic meter in `02e7e8c`. The integrator wired a fixed arithmetic cycle in
+`735482d`. Ten focused tests passed including 12 interruption boundaries, stale
+projections, failures and independent arithmetic checks. No benchmark was run.
+Simulated deltas are invented. Next review the integration, verify external replay
+and document reproducible commands.
+
+### 2026-12-16 00:09
+
+Assessment reproduced a cross-protocol receipt collision for a reused trial name.
+The integrator fixed this in `40d37b0` with history-bound request IDs and accounted
+for malformed non-JSON replies. Twenty-one tests passed. Runtime v2 fails closed on
+earlier development bindings. Durable is addressing malformed worker responses and
+common provider usage checks. Memory owns external replay validation.
+
+### 2026-12-16 00:10
+
+Memory implemented external replay in `2df5201`. Four tests passed, checking stored
+observations, outcome flags, paired summaries, assignments and limits without
+dispatch. Integrity checks cannot establish who created a consistent record.
+Assessment is extracting the shared typed registry. Next pin its schema in C and
+audit final simulation behavior.
+
+### 2026-12-16 00:11
+
+Durable corrected response validation and attempt retention in `3409513`. The
+combined simulation, replay, metering, runtime and recovery checks passed 28 tests
+locally. All three arms reject unverified simulated provider usage, retaining cost
+and null token totals. Next verify schema pinning and finish the clean engineering
+handoff.
+
+### 2026-12-16 00:12
+
+Assessment extracted the shared registry `18294fe` and the integrator pinned it in
+`d03e330`. Thirty-two related tests passed. Runtime v3 binds the operation schema in
+addition to protocol, trial, policy, tokens and inputs. Handler code must be pinned
+separately. Memory is cross-checking the final integration. Next run both full
+suites, preview, synthetic demo and replay.
+
+### 2026-12-16 00:12
+
+Final cross-review by memory found C left known usage pending after malformed
+provider content. Integrator fixed this in `ff926fa` and verified 11 simulation and
+replay tests. Confirmed all three agents finished. Unknown consumption stays
+reserved. Final checks follow.
