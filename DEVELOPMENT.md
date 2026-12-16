@@ -5,14 +5,28 @@ Base `83e7ee2` with `7fed475` criteria. Local work only. Final integration from 
 | Gate | Status | ART | Commit | Reproduce | Evidence | Risk and next action |
 |---|---|---|---|---|---|---|
 | 0 | PASS | 12:23:13 | 893673a 92b379d | test_offline_replay test_evaluator test_simulation | 22 pass incl. forged arm traces | Unsigned records, repeat in clean copies |
-| 1 | PARTIAL | 12:22:01 | 631871f 8a49b11 | test_domain test_sky_task test_runtime | Structured result and unit checks pass | Audit and recovery integration pending |
-| 2 | PASS | 12:24:30 | edf95a4 fca915c | test_codex_transport | 14 fake CLI checks including six audit regressions | Live disabled, actual metadata and account untested |
-| 3 | PARTIAL | 12:26:10 | 170f648 | test_adaptive test_checkpoint test_runtime test_sky_task test_recovery | 30 pass, ±4 offsets, empty, limits, stale claim | Independent interruption review pending |
-| 4 | PASS | 12:26:02 | 863b74e 065b8ea aab94e2 | test_synthetic_sky test_synthetic_fits | 18 guarded passes, masked stacks and independent WCS | Toy noise and integer shifts, clean repeat pending |
-| 5 | PARTIAL | 12:26:02 | 7fed475 | test_controller | Controller under audit, 4 initial tests | Bind report and C state, count attempts |
+| 1 | PASS | 12:31:54 | 631871f 8a49b11 0f870e1 47a1e06 | test_domain test_runtime test_recovery test_sky_task test_planning test_simulation test_fixture_tools test_memory test_adaptive test_dispatch_faults test_offline_replay | 67 pass including anonymous handler collisions and registry stubs | Named Python implementations. Freeze dependencies, closure data and instance wrappers externally |
+| 2 | PARTIAL | 12:32:50 | edf95a4 fca915c 2cb6e05 | test_codex_transport test_codex_runtime | 18 fake CLI checks incl. accepted, rejected, unknown and excess usage on C restart | Preserve completed usage on malformed turns. Live metadata deferred |
+| 3 | PASS | 12:29:21 | 170f648 649a8b7 | test_dispatch_faults test_adaptive test_recovery test_runtime test_checkpoint test_harness | 38 pass including atomic replace failures and competing claims | Claimed work with no receipt must stay pending |
+| 4 | PARTIAL | 12:32:50 | 863b74e 065b8ea aab94e2 3ad4044 | test_sky_pipeline test_synthetic_sky test_synthetic_fits | 21 guarded passes, masked arrays, FITS, larger noisy scenes | Review signed seed collisions and mixed FITS pixel types |
+| 5 | PASS | 12:32:50 | 9c810c1 b68bf6f | test_controller_faults test_controller test_evaluator test_offline_replay | 26 pass incl. UUID collision, hard links, bad CPU and Popen failure | Trusted fixtures only. CPU overrun postchecked. Recheck in progress |
 | 6 | OPEN | 12:17:07 | 7fed475 | python3 -S -m unittest -v | 111 baseline, 2 skipped | Cross-review and two clean exports pending |
 
 ## Block 2 journal
+
+- 12:32:50 · Transport integrated two fake JSONL turns, real C claims, semantic rejection, missing usage and replay. Replay identified completed-turn telemetry loss and two image representation edge cases. Reopened these gates pending regression checks.
+
+- 12:32:05 · Astro rechecked the earlier fixes and exposed four more issues. Reproduced five assertion failures and three exceptions. Bound the session digest to the unique slot, checked file link counts, distinguished creation failures from unknown CPU after launch and rejected invalid timing.
+
+- 12:31:54 · Replay reproduced ambiguous same-line lambdas and an inert Registry.validate allowing stale input. Added regressions, rejected both and bound registry dispatch code. Changed class-level simulation fault injection to named implementations to exercise the charged tool phase under stricter admission.
+
+- 12:29:39 · Replay delivered the serial controller. Astro found malformed reports, swapped C state and missing attempt counts. Owner reproduced seven assertions and corrected them. Child wait4 and controller thread CPU are separate from scripted tokens. Unmeasured caps remain unknown.
+
+- 12:29:30 · Transport independently tested B/C tools on four generated scenes as arrays and local FITS. Switching only the two reported signals reverses the selected direction. A fresh isolated interpreter replayed the checkpoint with provider and tools disabled.
+
+- 12:29:21 · Astro challenged dispatch and found eight malformed-ID errors and one stranded planning reservation. Reproduced failures, enforced ownership and pre-dispatch cost checks, then reran successfully. Additional review probed 144 synthetic combinations.
+
+- 12:26:50 · Independent domain review reproduced inherited implementation pin and foreign references. Fixed concrete method and operation binding. Adaptive audit found insufficient planner allowance and invalid receipt identity handling. Awaiting regression cases.
 
 - 12:26:10 · Prepared work can be claimed once. A claimed action with unknown outcome still requires the original receipt. Early exit on missing context prevents repeating attempts.
 
