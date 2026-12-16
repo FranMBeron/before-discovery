@@ -86,6 +86,8 @@ fn publish(path: &Path, bytes: &[u8]) -> Result<(), String> {
         open_checked(path, false)?;
     }
     let (tmp, mut file) = temporary(dir)?;
+    #[cfg(test)]
+    tests::interrupt_write(&mut file, bytes);
     let result = file.write_all(bytes)
         .and_then(|()| file.sync_all())
         .and_then(|()| fs::rename(&tmp, path));
@@ -178,6 +180,27 @@ impl State {
             ("records", V::Array(self.records.clone())),
             ("outcome", self.outcome.clone().unwrap_or(V::Null)),
         ])
+    }
+
+    // A valid journal can still be an invalid successor. Each committed
+    // operation has one inverse, so verify the intent even if both copies
+    // already contain the target and the old bytes are no longer present.
+    fn predecessor(&self, binding: &V) -> Result<String, String> {
+        let mut prior = self.clone();
+        if prior.outcome.take().is_none() {
+            let row = prior.records.last_mut().ok_or("initial state cannot be a target")?;
+            match row["stage"].as_str() {
+                Some("prepared") => { prior.records.pop(); }
+                Some("claimed") => row["stage"] = "prepared".into(),
+                Some("recorded") => {
+                    row["receipt"] = V::Null;
+                    row["stage"] = "claimed".into();
+                }
+                Some("settled") => row["stage"] = "recorded".into(),
+                _ => return Err("invalid target stage".into()),
+            }
+        }
+        Ok(digest(&prior.encode(binding)))
     }
 
     fn advance(&mut self, op: Transition<'_>) -> Result<bool, String> {
@@ -352,6 +375,9 @@ impl Files {
             Some(_) => return Err("stale writer, reopen journal".into()),
             None => State::replay(binding, &decode(&body)?, &head)?,
         };
+        if target == Some(head.as_str()) && state.predecessor(binding)? != current {
+            return Err("journal intent does not describe one transition".into());
+        }
         if repair {
             publish(&self.projection, &body)?;
         }
@@ -478,6 +504,23 @@ mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
     use std::process::Command;
+
+    thread_local! {
+        static TORN_WRITE: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+    }
+
+    // Only armed inside the isolated process of the durability test. Die
+    // with both the journal lock and a half-written temporary file open.
+    pub(super) fn interrupt_write(file: &mut File, body: &[u8]) {
+        TORN_WRITE.with(|remaining| match remaining.get() {
+            0 => {}
+            1 => {
+                file.write_all(&body[..body.len() / 2]).unwrap();
+                std::process::exit(76);
+            }
+            n => remaining.set(n - 1),
+        });
+    }
 
     struct Temp(PathBuf);
 
@@ -669,6 +712,60 @@ mod tests {
     }
 
     #[test]
+    fn live_writer_and_reopens_reject_coordinated_receipt_changes() {
+        let temp = Temp::new();
+        let mut j = temp.create();
+        for n in 0..3 {
+            assert!(step(&mut j, n).unwrap());
+        }
+        let original = bytes(&j.files.head).unwrap();
+        let mut altered = j.state.clone();
+        altered.records[0]["receipt"]["tokens"] = 0.into();
+        let replacement = altered.encode(&binding());
+        for path in [&j.files.head, &j.files.projection] {
+            atomic_write(path, &replacement).unwrap();
+        }
+        assert!(j.settle().is_err());
+        for _ in 0..2 {
+            assert!(Journal::open(&temp.path(), &binding()).is_err());
+        }
+        for path in [&j.files.head, &j.files.projection] {
+            assert_eq!(read(path).unwrap(), replacement);
+            fs::write(path, &original).unwrap();
+        }
+        assert!(j.settle().unwrap());
+        assert!(!temp.open().settle().unwrap());
+        assert_eq!(temp.open().records()[0]["receipt"], receipt());
+    }
+
+    #[test]
+    fn a_checksummed_intent_cannot_reverse_or_skip_a_transition() {
+        let temp = Temp::new();
+        let mut j = temp.create();
+        assert!(j.prepare(&request("one")).unwrap());
+        let prepared = bytes(&j.files.head).unwrap();
+        assert!(j.claim().unwrap());
+        let claimed = bytes(&j.files.head).unwrap();
+        assert!(j.record(&receipt()).unwrap());
+        let recorded = bytes(&j.files.head).unwrap();
+        // A valid history by itself cannot justify rewriting the readable
+        // copy. Reversing the claim here would allow a second dispatch.
+        for (old, new) in [(&claimed, &prepared), (&prepared, &recorded)] {
+            let intent = anchor(&sha256(old), Some(&sha256(new)));
+            atomic_write(&j.files.anchor, &intent).unwrap();
+            fs::write(&j.files.head, new).unwrap();
+            for visible in [old, new] {
+                fs::write(&j.files.projection, visible).unwrap();
+                for _ in 0..2 {
+                    assert!(Journal::open(&temp.path(), &binding()).is_err());
+                    assert_eq!(&bytes(&j.files.projection).unwrap(), visible);
+                    assert_eq!(read(&j.files.anchor).unwrap(), intent);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn interrupted_intent_cannot_repair_an_unpinned_predecessor() {
         let temp = Temp::new();
         let mut j = temp.create();
@@ -787,13 +884,18 @@ mod tests {
             let mut j = Journal::open(Path::new("records/trial"), &binding()).unwrap();
             assert!(j.claim().unwrap());
             File::create_new("dispatched").unwrap().sync_all().unwrap();
+            if let Some(n) = mode.strip_prefix("torn-") {
+                TORN_WRITE.set(n.parse().unwrap());
+                let _ = j.record(&receipt());
+                panic!("expected interruption during receipt write");
+            }
             if mode == "receipt" {
                 j.fail_after = Some(2);
                 assert!(j.record(&receipt()).is_err());
             }
             std::process::exit(75);
         }
-        for mode in ["lost", "receipt"] {
+        for mode in ["lost", "receipt", "torn-1", "torn-2", "torn-3", "torn-4"] {
             let temp = Temp::new();
             assert!(temp.create().prepare(&request("one")).unwrap());
             let status = Command::new(std::env::current_exe().unwrap())
@@ -803,14 +905,18 @@ mod tests {
                 .args(["--exact", "journal::tests::process_exit_during_grant_and_receipt_publication"])
                 .status()
                 .unwrap();
-            assert_eq!(status.code(), Some(75));
+            let torn = mode.starts_with("torn-");
+            assert_eq!(status.code(), Some(if torn { 76 } else { 75 }));
             let _guard = lock(&temp.0).unwrap();
             assert!(lock(&temp.0).is_err());
             assert!(temp.0.join("dispatched").is_file());
+            // The ledger rename (write 2) commits a receipt, even when the
+            // projection or final anchor fails while being written.
+            let committed = matches!(mode, "receipt" | "torn-3" | "torn-4");
             for replay in 0..2 {
                 let mut j = temp.open();
                 assert!(!j.claim().unwrap());
-                if mode == "receipt" {
+                if committed {
                     assert_eq!(j.settle().unwrap(), replay == 0);
                     assert_eq!(j.records()[0]["receipt"], receipt());
                 } else {
