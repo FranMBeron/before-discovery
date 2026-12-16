@@ -260,13 +260,19 @@ impl Budget {
         Ok(self.available()?.json())
     }
 
+    // Equality permits a completed receipt but leaves no dispatch headroom.
+    // Peak memory is a maximum, so the remaining vector alone cannot tell.
+    fn host_available(&self) -> bool {
+        [WALL, CPU, PEAK].iter().all(|&i| self.spent.0[i] < self.limits.0[i])
+    }
+
     pub fn turns_left(&self, steps: usize) -> usize {
         match self.available() {
-            Ok(Resources(r)) => MAX_STEPS.saturating_sub(steps)
+            Ok(Resources(r)) if self.host_available() => MAX_STEPS.saturating_sub(steps)
                 .min((r[TOKENS] / TURN_TOKENS) as usize)
                 .min((r[COST] / TURN_COST) as usize)
                 .min((r[DATA] / TURN_BYTES) as usize),
-            Err(_) => 0,
+            _ => 0,
         }
     }
 
@@ -285,9 +291,7 @@ impl Budget {
             _ => return Err("unknown reservation kind".into()),
         };
         hold.0[..3].copy_from_slice(&logical);
-        if hold.0[WALL] == 0 || hold.0[CPU] == 0 || self.spent.0[PEAK] >= self.limits.0[PEAK]
-            || self.spent.total(hold)?.exceeds(self.limits)
-        {
+        if !self.host_available() || self.spent.total(hold)?.exceeds(self.limits) {
             return Err("budget_exhausted".into());
         }
         Ok(hold)
@@ -579,16 +583,23 @@ impl Meter {
         self.stopped.store(true, Ordering::Release);
     }
 
-    /// Sticky cancellation for synchronous calls or worker polling loops.
-    /// An absent measurement blocks dispatch.
+    fn closed(&self) -> bool {
+        self.stopped.load(Ordering::Acquire) || self.sampled.load(Ordering::Acquire)
+    }
+
     pub(crate) fn deadline(&self, hold: &V) -> Check<Instant> {
+        if self.closed() {
+            return Err("meter interval closed".into());
+        }
         let ns = Resources::read(hold)?.0[WALL] as u64;
         self.start.wall.checked_add(std::time::Duration::from_nanos(ns))
             .ok_or_else(|| "unrepresentable deadline".into())
     }
 
+    /// Sticky cancellation for synchronous calls or worker polling loops.
+    /// A missing measurement or a completed interval blocks dispatch.
     pub fn expired(&self, hold: &V) -> bool {
-        if self.stopped.load(Ordering::Acquire) {
+        if self.closed() {
             return true;
         }
         let check = || -> Check<bool> {
@@ -904,9 +915,29 @@ mod tests {
 
     #[test]
     #[cfg(all(target_pointer_width = "64", any(target_os = "macos", target_os = "linux")))]
+    fn native_meter_includes_a_reaped_fixture_process() {
+        // Exercise the host ABI, separately from the synthetic Sample arithmetic.
+        let start = sample().unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .env_clear()
+            .current_dir(std::env::temp_dir())
+            .args(["--exact", "budget::tests::clock_regressions_and_reaped_child_cpu"])
+            .output().unwrap();
+        let end = sample().unwrap();
+        assert!(output.status.success());
+        assert!(end.child_us > start.child_us);
+        let delta = end.delta(start).unwrap();
+        assert_eq!(delta.0[CPU], (end.parent_us - start.parent_us
+            + end.child_us - start.child_us) * 1_000);
+        assert!(delta.0[PEAK] > 0);
+    }
+
+    #[test]
+    #[cfg(all(target_pointer_width = "64", any(target_os = "macos", target_os = "linux")))]
     fn local_meter_and_sticky_stop() {
         let meter = Meter::start().unwrap();
         let charge = meter.usage("setup", &obj([("data_bytes", RAW.into())]), RAW).unwrap();
+        assert!(meter.deadline(&limits()).is_err());
         assert!(charge["memory_bytes"].as_i64().unwrap() > 0);
         assert_eq!(charge["gpu_seconds"], V::Int(0));
         assert_eq!(charge["data_bytes"], V::from(RAW));
@@ -921,5 +952,12 @@ mod tests {
         }
         meter.cancel();
         assert!(meter.expired(&limits()));
+        let cancelled = Meter::start().unwrap();
+        cancelled.cancel();
+        assert!(cancelled.expired(&limits()));
+        assert!(cancelled.deadline(&limits()).is_err());
+        // A cancellation still has a final bill.
+        assert!(cancelled.overhead().is_ok());
+        assert!(cancelled.overhead().is_err());
     }
 }
