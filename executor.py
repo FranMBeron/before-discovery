@@ -44,7 +44,8 @@ class Dependencies:
     def report(self, manifest, scenes, slots, journals):
         return _report(self, manifest, scenes, slots, journals)
 
-    def drive(self, *args, **options):
+    def drive(self, *args, provider_spec, **options):
+        same(self.provider.identity(), provider_spec)
         return drive(self, *args, **options)
 
     def identity(self):
@@ -204,7 +205,8 @@ def execute(root, pin, *, mode="run", deps=Dependencies(), cancel=None, checkpoi
             options = {} if checkpoint is None else dict(checkpoint=checkpoint)
             slot = deps.drive(pin, job, raw, manifest["limits"],
                               root / "private" / job["session"], journal,
-                              verify=mode == "verify", cancel=cancel, **options)
+                              verify=mode == "verify", provider_spec=manifest["provider"],
+                              cancel=cancel, **options)
             slots.append(slot)
         start = meter.sample()
         report = deps.report(manifest, scenes, slots, journals)

@@ -39,7 +39,7 @@ def _measurement(decision):
 
 
 class Investigation:
-    def __init__(self, deps, protocol, job, raw, limits, home):
+    def __init__(self, deps, protocol, job, raw, limits, home, provider_spec=None):
         self.deps, self.protocol, self.job = deps, protocol, job
         self.raw, self.limits, self.home = raw, limits, home
         self.session = job["session"]
@@ -50,13 +50,15 @@ class Investigation:
         self.status = self.submission = self.decision = self.retry = self.project = None
         self.memory = None
         self.harness = job["arm"] == "C"
-        self.spec = deps.provider.identity()
+        self.spec = deepcopy(deps.provider.identity() if provider_spec is None else provider_spec)
+        transport.validate_identity(self.spec)
         if job["tools"] is not (job["arm"] != "A") or job["arm"] not in ("A", "B", "C"):
             raise ValueError("inconsistent tool grant")
 
     def _context(self, allowance):
         remaining = min(MAX_STEPS - len(self.history), allowance["tokens"] // self.spec["tokens"],
-                        int(allowance["cost"] // self.spec["cost"]))
+                        int(allowance["cost"] // self.spec["cost"]),
+                        allowance["data_bytes"] // self.spec["bytes"])
         view = dict(brief=BRIEF, field=self.deps.mission.public(self.raw),
                     operations=operations(self.deps, self.job["arm"]),
                     project=self.deps.workspace.summary(self.project),
@@ -233,7 +235,7 @@ class Investigation:
 
 
 def drive(deps, protocol, job, raw, limits, home, journal, *, verify=False,
-          cancel=None, checkpoint=lambda *args: None):
+          cancel=None, checkpoint=lambda *args: None, provider_spec=None):
     start = meter.sample()
-    slot = Investigation(deps, protocol, job, raw, limits, home)
+    slot = Investigation(deps, protocol, job, raw, limits, home, provider_spec)
     return supervise(slot, journal, start, verify, cancel, checkpoint)

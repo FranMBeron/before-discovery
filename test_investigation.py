@@ -108,6 +108,41 @@ class InvestigationTests(unittest.TestCase):
         self.assertIsNone(row["receipt"])
         self.assertGreater(row["request"]["hold"]["cost"], 0)
 
+    def test_observer_mutation_cannot_rewrite_authority_or_proposal(self):
+        job = dict(self.job, scenario="abstain")
+        journal = Journal(self.root / "record", job, create=True)
+
+        def mutate(stage, job, request):
+            job.update(tools=False, arm="A")
+            request["payload"].clear()
+            request["hold"].clear()
+            request["action"] = "altered"
+
+        args = (Dependencies(), self.protocol, job, self.raw, LIMITS, self.root / "private", journal)
+        drive(*args, checkpoint=mutate)
+        self.assertEqual(journal.outcome["status"], "abstained")
+        self.assertEqual(job["arm"], "C")
+        self.assertTrue(job["tools"])
+        with patch("subprocess.Popen", side_effect=AssertionError):
+            drive(*args, verify=True)
+
+    def test_changed_strategy_after_freeze_never_dispatches(self):
+        deps = Dependencies(provider=transport.Fixture("partition"))
+        pin = transport.Fixture("survey").identity()
+        journal = Journal(self.root / "record", self.job, create=True)
+        args = (deps, self.protocol, self.job, self.raw, LIMITS, self.root / "private", journal)
+        with patch.object(transport.Fixture, "turn", side_effect=AssertionError):
+            drive(*args, provider_spec=pin)
+            self.assertEqual(journal.outcome["status"], "pending")
+            self.assertEqual(journal.records[-1]["stage"], "claimed")
+            drive(*args, verify=True, provider_spec=pin)
+
+    def test_failed_worker_io_keeps_original_reservation(self):
+        with patch.object(transport.Fixture, "turn", side_effect=OSError("fixture I/O failure")):
+            _, journal = self.trial("io")
+        self.assertEqual(journal.outcome["status"], "pending")
+        self.assertEqual(journal.records[-1]["stage"], "claimed")
+
     def test_reject_foreign_refs_unsupported_operations_and_out_of_scope_edits(self):
         for arm in "ABC":
             job = dict(self.job, arm=arm, tools=arm != "A")

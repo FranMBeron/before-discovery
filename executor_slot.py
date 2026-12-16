@@ -222,6 +222,10 @@ def drive(deps, protocol, job, raw, limits, home, journal, *, verify=False,
 def supervise(slot, journal, start, verify, cancel, checkpoint):
     """Run a receipt-driven slot under the same serial reservation rules."""
     job, limits = slot.job, slot.limits
+    def notify(stage, request):
+        # Observation cannot rewrite an authorized operation or the assignment.
+        checkpoint(stage, deepcopy(job), deepcopy(request))
+
     pending = _restore(slot, journal)
     if verify or journal.outcome is not None:
         return _audit(slot, journal, pending)
@@ -259,30 +263,30 @@ def supervise(slot, journal, start, verify, cancel, checkpoint):
                 return seal("budget_exhausted")
             if not journal.prepare(request):
                 raise ValueError("duplicate reservation")
-            checkpoint("prepared", job, request)
+            notify("prepared", request)
         pending = None
         if deadline.is_set():
             return seal("cancelled" if deadline.reason == "cancelled" else "budget_exhausted")
         if not journal.claim():
             raise ValueError("duplicate dispatch")
-        checkpoint("claimed", job, request)
+        notify("claimed", request)
         try:
             if deadline.is_set():
                 return seal("pending")
             result = slot.invoke(request, deadline)
-        except (ValueError, InterruptedError, TimeoutError):
+        except (ValueError, OSError):
             # No trusted receipt. The amount spent cannot be inferred.
             return seal("pending")
-        checkpoint("returned", job, request)
+        notify("returned", request)
         usage = resources.delta(clock, **slot.logical(request, result))
         clock = resources.sample()
         receipt = dict(action=request["action"], result=result, usage=usage)
         journal.record(receipt)
-        checkpoint("recorded", job, request)
+        notify("recorded", request)
         slot.apply(request, receipt)
         slot.check_home()
         journal.settle()
-        checkpoint("settled", job, request)
+        notify("settled", request)
         if deadline.is_set():
             return seal("cancelled" if deadline.reason == "cancelled" else "budget_exhausted")
     slot.check_home()
