@@ -63,6 +63,15 @@ def _validator(schema):
         raise ValueError("invalid schema")
     kind = schema["type"]
     if kind == "object":
+        if schema.keys() == {"type", "oneOf"}:
+            # Keep every branch a closed object. Exactly one must match.
+            branches = schema["oneOf"]
+            if (type(branches) is not list or not 2 <= len(branches) <= 16
+                    or any(type(b) is not dict or b.get("type") != "object"
+                           or "oneOf" in b for b in branches)):
+                raise ValueError("expected closed object alternatives")
+            checks = [_validator(b) for b in branches]
+            return lambda v: sum(test(v) for test in checks) == 1
         properties = schema.get("properties")
         required = schema.get("required")
         if (schema.keys() != {"type", "properties", "required", "additionalProperties"}
@@ -122,12 +131,15 @@ class PlannerTransport(ABC):
         reply = self.request(context, max_tokens)
         return reply.proposal, reply.tokens
 
-    def request(self, context: str, max_tokens: int) -> Reply:
+    def _validate_request(self, context, max_tokens):
         if self.enabled is not True:
             raise self.error("transport disabled")
         if (type(max_tokens) is not int or max_tokens <= 0 or type(context) is not str
                 or len(context) > 65536 or len(context.encode("utf-8")) > 65536):
             raise ValueError("invalid context or token allowance")
+
+    def request(self, context: str, max_tokens: int) -> Reply:
+        self._validate_request(context, max_tokens)
         deadline = time.monotonic() + self.timeout
         self._check(deadline)
         try:

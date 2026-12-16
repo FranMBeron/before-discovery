@@ -19,15 +19,17 @@ def _closed(**fields):
 
 # The wire format checks structure. The runtime owns input, tool, unit,
 # evidence and cost validation against this trial's frozen state.
-ACTION = _closed(
+MEASUREMENT = _closed(
     name={"type": "string", "enum": ["stack.v1"]},
     arguments=_closed(input_sha256={"type": "string"}, dx={"type": "integer"},
                       dy={"type": "integer"}),
     prediction=_closed(unit={"type": "string"}, min_snr={"type": "number"}),
     refs={"type": "array", "items": {"type": "string"}},
     max_tokens={"type": "integer"},
-    stop={"type": "string", "enum": ["match", "always"]},
+    stop={"type": "string", "enum": ["match", "always", "continue"]},
 )
+ABSTAIN = _closed(abstain={"type": "string"}, refs={"type": "array", "items": {"type": "string"}})
+ACTION = {"type": "object", "oneOf": [MEASUREMENT, ABSTAIN]}
 
 
 class CodexRuntimeTests(unittest.TestCase):
@@ -37,7 +39,6 @@ class CodexRuntimeTests(unittest.TestCase):
         self.fake = fake_cli.TransportTests()
         self.addCleanup(self.fake.doCleanups)
         self.fake.setUp()
-        self.provider = CodexTransport(self.fake.cli, ACTION, enabled=True)
         self.tools = sky_tools(make_scene(113, size=29, frames=6, dx=4, flux=35.))
         self.path = self.fake.root / "checkpoint"
 
@@ -53,7 +54,9 @@ class CodexRuntimeTests(unittest.TestCase):
 
     def dispatch(self, request, proposal, **options):
         self.fake.fake(fake_cli.events(json.dumps(proposal), **options))
-        return self.provider.propose(json.dumps(request.payload), request.tokens)
+        provider = self.fake.transport(ACTION, trial=request.action.trial_id,
+                                       action=request.action.key, campaign_sha256=digest(ACTION))
+        return provider.propose(json.dumps(request.payload), request.tokens)
 
     def trace(self):
         return [json.loads(line) for line in self.fake.trace.read_text().splitlines()]

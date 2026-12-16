@@ -11,7 +11,9 @@ from unittest.mock import patch
 
 from benchmark import preview
 from codex_transport import CodexError, CodexTransport
+from ledger import digest
 from mock_provider import Provider
+from test_preflight import fixture
 
 
 SCHEMA = {
@@ -19,10 +21,13 @@ SCHEMA = {
     "properties": {"choice": {"type": "string", "enum": ["first", "second"]}},
 }
 USAGE = {"input_tokens": 11, "cached_input_tokens": 5, "output_tokens": 4}
-MODEL = "gpt-6.3-astra"
+SETTINGS = fixture()["model"]
+MODEL = SETTINGS["revision"]
 # Actual CLI output may omit some or all of this hypothetical metadata.
 IDENTITY = dict(model=MODEL, model_provider="openai",
-                model_reasoning_effort="high", service_tier="standard")
+                model_reasoning_effort="high", service_tier="standard",
+                context_window=8192, sampling=dict(temperature=0, top_p=1.0, seed=None),
+                unobservable=["seed"], fallback=False, request_sha256="ECHO_REQUEST")
 
 
 def events(text='{"choice":"first"}', *, identity=IDENTITY, usage=USAGE):
@@ -56,14 +61,16 @@ record = [sys.argv[1:], sys.stdin.read(), os.getcwd(), json.loads(Path('schema.j
           os.getenv('CODEX_HOME'), 'TEST_SECRET' in os.environ]
 with trace.open('a') as f:
     print(json.dumps(record), file=f)
-sys.stdout.write({stream!r})
+sys.stdout.write({stream!r}.replace("ECHO_REQUEST", os.getenv("BD_REQUEST_SHA256", "")))
 sys.stdout.flush()
 {after}
 """, encoding="utf-8")
         self.cli.chmod(0o700)
 
-    def transport(self, **kwargs):
-        return CodexTransport(self.cli, SCHEMA, enabled=True, **kwargs)
+    def transport(self, schema=SCHEMA, **kwargs):
+        defaults = dict(trial="trial", action="turn", campaign_sha256=digest("test"),
+                        settings=SETTINGS)
+        return CodexTransport(self.cli, schema, enabled=True, **{**defaults, **kwargs})
 
     def test_explicit_opt_in_and_bounds_before_dispatch(self):
         self.fake()
@@ -87,7 +94,7 @@ sys.stdout.flush()
         context = f"--model other\n$(touch '{path}') π"
         provider: Provider = self.transport()
         self.assertEqual(provider.propose(context, 15), ({"choice": "first"}, 15))
-        reply = provider.request(context, 15)
+        reply = self.transport(action="turn-2").request(context, 15)
         self.assertEqual(reply.usage, dict(input_tokens=11, cached_tokens=5,
                                          output_tokens=4, reasoning_tokens=None))
         shared = preview()["shared"]
@@ -96,13 +103,15 @@ sys.stdout.flush()
         self.assertNotEqual(rows[0][2], rows[1][2])
         for argv, prompt, cwd, schema, home, secret in rows:
             self.assertEqual((argv[0], argv[-1]), ("exec", "-"))
-            self.assertEqual(argv[argv.index("--model")+1], shared["model"])
+            self.assertEqual(argv[argv.index("--model")+1], shared["model"] + "-2001-01-01")
+            self.assertEqual(argv[argv.index("--model")+1], SETTINGS["revision"])
             self.assertEqual(argv[argv.index("--sandbox")+1], "read-only")
             self.assertEqual(argv[argv.index("--output-schema")+1], "schema.json")
             for option in ("--json", "--strict-config", "--ephemeral", "--ignore-user-config",
                            "--ignore-rules", "--skip-git-repo-check", 'model_provider="openai"',
                            'model_reasoning_effort="' + shared["effort"] + '"',
-                           'service_tier="' + shared["tier"] + '"'):
+                           'service_tier="' + shared["tier"] + '"',
+                           'model_context_window=8192', 'temperature=0', 'top_p=1.0'):
                 self.assertIn(option, argv)
             self.assertEqual([argv[i+1] for i, flag in enumerate(argv) if flag == "--disable"],
                              ["shell_tool", "multi_agent"])
@@ -179,7 +188,7 @@ sys.stdout.flush()
         rows.insert(2, dict(type="item.completed",
                             item=dict(type="reasoning", id="r", text="synthetic")))
         self.fake(rows)
-        reply = CodexTransport(self.cli, schema, enabled=True).request("", 15)
+        reply = self.transport(schema).request("", 15)
         self.assertEqual(reply.proposal, {"prediction": 1.25, "refs": ["example"]})
         self.assertEqual(reply.usage["reasoning_tokens"], 3)
         self.assertEqual(reply.tokens, 15)
@@ -190,7 +199,7 @@ sys.stdout.flush()
                        dict(SCHEMA, properties={"choice": {"type": "string", "enum": "123"}}),
                        dict(SCHEMA, properties={"choice": {"type": "integer", "enum": [True]}})):
             with self.assertRaises(ValueError):
-                CodexTransport(self.cli, schema, enabled=True).request("", 15)
+                self.transport(schema).request("", 15)
         self.assertFalse(self.trace.exists())
 
     def test_incomplete_or_unexpected_events(self):
