@@ -87,6 +87,36 @@ class MissionCheckTests(unittest.TestCase):
             self.assertEqual(row["validated_detections"], 0)
             self.assertNotIn("injected", x.manifest)
 
+    def test_offset_and_wrong_time_signals_fail_despite_matching_replay(self):
+        from mission_fixture import invented_inputs
+        from mission_tools import mission_tools
+        for dx, gate in ((1, "centroid"), (-16, "wrong_time"), (16, "wrong_time")):
+            x = invented_inputs(101, offset=(dx, 0))
+            row = self.evaluate(x, submission(mission_tools(x, x.sha256)), dx == 1)
+            self.assertTrue(row["replay_success"])
+            self.assertEqual(row["failures"], [gate])
+            self.assertEqual(row["validated_detections"], 0)
+            if gate == "wrong_time":
+                self.assertEqual(row["control_false_positives"], 1)
+                self.assertGreater(row["wrong_time"]["plus4" if dx > 0 else "minus4"]["score"], 3)
+
+    def test_single_half_and_partial_control_coverage_stay_visible(self):
+        from mission_tools import mission_tools
+        x = self.signal
+        frames = tuple(e if i < 4 else replace(e, quality=1) for i, e in enumerate(x.exposures))
+        single = replace(x, exposures=frames)
+        row = self.evaluate(single, submission(mission_tools(single, single.sha256)), True)
+        self.assertIn("halves", row["failures"])
+        self.assertEqual(row["halves"][1]["used"], 0)
+        # Put the first control at a detector edge in some exposures.
+        frames = tuple(replace(e, crpix=(120., 71.)) if i < 2 else e
+                       for i, e in enumerate(x.exposures))
+        partial = replace(x, exposures=frames)
+        row = self.evaluate(partial, submission(mission_tools(partial, partial.sha256)), True)
+        edge = next(r for r in row["offsets"] if r["offset"] == [48, 0])
+        self.assertIn("edge", edge["exclusions"].values())
+        self.assertTrue(edge["complete"])
+
     def test_missing_replay_and_forged_evidence_cannot_pass(self):
         from mission_check import evaluate
         with self.assertRaises(ValueError):
