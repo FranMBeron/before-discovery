@@ -13,11 +13,11 @@ class ArithmeticDomain:
         if name != "pair_sum.v1" or type(prediction) is not int:
             raise ValueError("expected a pair sum prediction")
 
-    def assess(self, prediction, result):
+    def assess(self, plan, result):
         if (result.keys() != {"value", "control"}
                 or any(type(x) is not int for x in result.values())):
             raise ValueError("invalid integer result")
-        return f"value={result['value']}", result["value"] == prediction
+        return f"value={result['value']}", result["value"] == plan["prediction"]
 
 
 class SyntheticTools(ToolRegistry):

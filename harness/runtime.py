@@ -61,6 +61,7 @@ class Runtime:
         self._plan = None
         self._status = "ready"
         self._result = None
+        self._reason = None
         remaining = self._limit
         for row in self._store.records:
             request = self._next(remaining)
@@ -80,6 +81,10 @@ class Runtime:
     @property
     def status(self):
         return self._status
+
+    @property
+    def stop_reason(self):
+        return self._reason
 
     @property
     def result(self):
@@ -134,6 +139,10 @@ class Runtime:
                 raise ValueError("expected a planning receipt")
             self._plan = validate_proposal(receipt["proposal"], self._registry,
                                            self._memory, remaining, domain=self._domain)
+            if "abstain" in self._plan:
+                self._status = "abstained"
+                self._reason = self._plan["abstain"]
+                return
             prediction = json.dumps(self._plan["prediction"], sort_keys=True, allow_nan=False)
             self._memory.hypothesize(key, prediction, self._plan["refs"])
             return
@@ -147,12 +156,13 @@ class Runtime:
             if receipt.keys() != {"result"} or type(result) is not dict:
                 raise ValueError("invalid tool result")
             check_json(result)
-            summary, match = self._domain.assess(self._plan["prediction"], result)
+            summary, match = self._domain.assess(self._plan, result)
             ref = self._memory.observe(key, summary, result)
             self._memory.resolve(f"plan-{self._step}", match, [ref])
             if match or self._plan["stop"] == "always":
                 self._result = result
                 self._status = "complete"
+                self._reason = "prediction matched" if match else "unconditional stop"
         self._step += 1
         self._plan = None
         if self._step == self._policy.steps and self.status == "ready":

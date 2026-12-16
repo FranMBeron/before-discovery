@@ -21,6 +21,12 @@ class Policy:
 
 def validate_proposal(raw: dict, registry: Registry, memory: Memory, remaining: int, *, domain=None) -> dict:
     """Accept only a bounded operation. Text is never interpreted as code."""
+    if type(raw) is dict and raw.keys() == {"abstain", "refs"}:
+        reason = raw["abstain"]
+        if type(reason) is not str or not reason.strip() or len(reason.encode()) > 512:
+            raise ValueError("expected a bounded abstention reason")
+        memory.validate_refs(raw["refs"])
+        return deepcopy(raw)
     fields = {"name", "arguments", "refs", "prediction", "max_tokens", "stop"}
     if type(raw) is not dict or raw.keys() != fields:
         raise ValueError("invalid proposal fields")
