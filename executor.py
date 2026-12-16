@@ -21,7 +21,7 @@ from executor_slot import drive, same
 from ledger import _read_object, atomic_write, digest, file_digest
 
 _FAULTS = ("retry", "retry", "retry", "abstain", "unknown", "alias", "malformed",
-           "fallback", "missing_result", "missing_replay")
+           "fallback", "missing_result", "missing_replay", None, None, "crash")
 _MODULES = ("executor executor_slot executor_report archives executor_recovery executor_policy executor_resources "
             "executor_workspace executor_provider executor_mission codex_transport "
             "planner_transport preflight observer ledger acquisition mission_fixture "

@@ -168,6 +168,40 @@ for adverse in (False, True):
 """
 
 
+_EXECUTOR = """
+from executor_exercise import start, dispatch, audit, STOPS
+path, phase = sys.argv[1:3]
+if phase == 'count':
+    print(len(STOPS))
+elif phase == 'dispatch':
+    dispatch(path, int(sys.argv[3]))
+else:
+    (start if phase == 'prepare' else audit)(path, int(sys.argv[3]), sys.argv[4] == '1')
+"""
+
+
+def _integrated(work, run, seed):
+    for faulted in (False, True):
+        with TemporaryDirectory(dir=work) as directory:
+            flag = str(int(faulted))
+            run(_EXECUTOR, directory, "prepare", seed, flag, science=True)
+            if faulted:
+                count = run(_EXECUTOR, directory, "count", science=True, stdout=subprocess.PIPE)
+                stops = int(count.stdout.splitlines()[-1])
+                if stops != 5:
+                    raise ValueError("unexpected interruption schedule")
+                for index in range(stops):
+                    try:
+                        run(_EXECUTOR, directory, "dispatch", str(index), science=True)
+                    except subprocess.CalledProcessError as error:
+                        if error.returncode != 77:
+                            raise
+                    else:
+                        raise ValueError("missed executor interruption")
+            run(_EXECUTOR, directory, "dispatch", "-1" if faulted else "-2", science=True)
+            run(_EXECUTOR, directory, "audit", seed, flag, science=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed", type=int, default=42)
@@ -203,6 +237,8 @@ def main():
             stdout=subprocess.DEVNULL)
         run("import bd; bd.main()", "replay", "--report", report)
         run(_CHECK, seed, input=plan)
+        if args.science:
+            _integrated(work, run, seed)
 
 
 if __name__ == "__main__":

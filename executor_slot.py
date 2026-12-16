@@ -10,7 +10,7 @@ from ledger import digest
 CODING = ("edit", "read", "test")
 MEASURE = ("raw", "stack")
 PLANNING = ("provider", "retry")
-INVALID = ("alias", "fallback", "unknown", "malformed")
+INVALID = ("alias", "fallback", "unknown", "malformed", "crash")
 
 
 def same(actual, expected):

@@ -17,7 +17,7 @@ from preflight import _fields, _identifier
 
 TOKENS = 15
 COST = 2
-_FAULTS = (None, "alias", "fallback", "unknown", "malformed", "session", "action", "partial")
+_FAULTS = (None, "alias", "fallback", "unknown", "malformed", "session", "action", "partial", "crash")
 _USAGE = dict(input_tokens=11, output_tokens=4, cached_tokens=5, reasoning_tokens=1)
 
 
@@ -45,7 +45,9 @@ start.update(model=argv[argv.index("--model") + 1],
              sampling={k: config[k] for k in ("temperature", "top_p", "seed")},
              request_sha256=os.environ["BD_REQUEST_SHA256"])
 fault = fixture["fault"]
-if fault == "alias":
+if fault == "crash":
+    os._exit(73)
+elif fault == "alias":
     start["model"] = "gpt-6.3-astra"
 elif fault == "fallback":
     start["fallback"] = True
