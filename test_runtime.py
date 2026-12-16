@@ -151,3 +151,11 @@ class RuntimeTests(unittest.TestCase):
         self.runtime.submit(request.action, 2, {"bad": float("nan")})
         self.assertEqual(self.resume().status, "failed")
         self.assertEqual(self.resume().remaining, 10)
+
+    def test_registry_contract_is_pinned_for_dispatch_and_resume(self):
+        with patch.object(type(self.tools), "registry_sha256", digest("different tools"), create=True):
+            with self.assertRaises(ValueError):
+                self.runtime.reserve_next()
+            with self.assertRaises(ValueError):
+                self.resume()
+        self.assertEqual(self.resume().remaining, 12)

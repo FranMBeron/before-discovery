@@ -2,7 +2,7 @@
 from copy import deepcopy
 from dataclasses import dataclass
 
-from fixture_tools import Registry
+from tool_registry import Registry
 from .memory import Memory
 
 

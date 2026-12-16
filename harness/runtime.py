@@ -4,8 +4,8 @@ from dataclasses import asdict, dataclass
 import re
 from typing import Optional
 
-from fixture_tools import Registry
 from ledger import digest
+from tool_registry import Registry
 from .budget import ActionId
 from .checkpoint import TrialStore
 from .jsonutil import check_json
@@ -32,17 +32,22 @@ class Runtime:
         self._trial = trial_id
         self._registry = registry
         self._input = registry.input_sha256
+        self._schema = registry.registry_sha256
+        if (type(self._schema) is not str or not re.fullmatch("[a-f0-9]{64}", self._schema)
+                or not int(self._schema, 16)):
+            raise ValueError("invalid tool registry fingerprint")
         self._policy = policy
         self._limit = token_limit
-        binding = digest(["runtime-v2", protocol_sha256, asdict(policy)])
+        binding = digest(["runtime-v3", protocol_sha256, self._schema, asdict(policy)])
         self._origin = digest([trial_id, binding, self._input, token_limit])
         factory = TrialStore.resume if resume else TrialStore.create
         self._store = factory(path, trial_id, binding, self._input, token_limit)
         self._restore()
 
     def _check_input(self):
-        if self._registry.input_sha256 != self._input:
-            raise ValueError("registered inputs changed during trial")
+        if (self._registry.input_sha256 != self._input
+                or self._registry.registry_sha256 != self._schema):
+            raise ValueError("registered inputs or tool schema changed during trial")
 
     def _restore(self):
         self._history = self._origin
