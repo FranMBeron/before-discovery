@@ -94,10 +94,42 @@ class CheckpointTests(unittest.TestCase):
                 TrialStore.resume(*args)
         self.assertEqual(self.resume().reserved, 4)
 
+    def test_placeholder_digests_never_create_a_checkpoint(self):
+        for index in (2, 3):
+            args = list(self.args)
+            args[0] = self.path.with_suffix(".missing")
+            args[index] = "0" * 64
+            with self.subTest(index=index), self.assertRaises(ValueError):
+                TrialStore.create(*args)
+            self.assertFalse(args[0].exists())
+
+    def test_bounded_nesting_remains_replayable_and_reconcilable(self):
+        value = "sample"
+        for _ in range(63):
+            value = [value]
+        safe = {"value": value}
+        unsafe = {"nested": safe}
+        with self.assertRaises(ValueError):
+            self.store.reserve(self.first, 4, unsafe)
+        self.assertEqual(self.resume().records, [])
+        self.assertTrue(self.store.reserve(self.first, 4, safe))
+        with self.assertRaises(ValueError):
+            self.resume().close(self.first, 2, unsafe)
+        self.assertEqual(self.resume().reserved, 4)
+        self.assertTrue(self.resume().close(self.first, 2, safe))
+        self.assertEqual(self.resume().records[0]["receipt"], safe)
+
+        body = json.loads(self.path.read_text())
+        del body["sha256"]
+        body["records"][0]["proposal"] = unsafe
+        self.path.write_text(json.dumps(dict(body, sha256=digest(body))))
+        with self.assertRaises(ValueError):
+            self.resume()
+
     def test_corruption_blocks_resume_and_existing_writer(self):
         self.store.reserve(self.first, 6, self.proposal)
         raw = self.path.read_text()
-        for damaged in (raw[:-4], raw.replace('"count"', '"sum"'),
+        for damaged in (raw[:-4], "[" * 2048 + "]" * 2048, raw.replace('"count"', '"sum"'),
                         raw.replace('"schema": 1', '"schema": 1, "schema": 1')):
             self.path.write_text(damaged)
             with self.assertRaises(ValueError):

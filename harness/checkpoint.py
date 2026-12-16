@@ -10,7 +10,7 @@ import stat
 
 from ledger import atomic_write, digest
 from .budget import ActionId, TrialBudget
-from .jsonutil import check_json
+from .jsonutil import MAX_JSON_DEPTH, check_json
 
 
 def _payload(value):
@@ -98,8 +98,8 @@ class TrialStore:
 
     def __init__(self, path, trial_id, protocol_sha256, input_sha256, token_limit, *, create):
         for sha in (protocol_sha256, input_sha256):
-            if type(sha) is not str or not re.fullmatch(r"[0-9a-f]{64}", sha):
-                raise ValueError("expected a lowercase SHA-256 digest")
+            if type(sha) is not str or not re.fullmatch(r"[0-9a-f]{64}", sha) or sha == "0" * 64:
+                raise ValueError("expected a nonzero lowercase SHA-256 digest")
         self._path = Path(path).absolute()
         self._binding = dict(schema=1, trial_id=trial_id, protocol_sha256=protocol_sha256,
                              input_sha256=input_sha256, token_limit=token_limit)
@@ -119,7 +119,12 @@ class TrialStore:
     def _read(self):
         if not stat.S_ISREG(self._path.lstat().st_mode):
             raise ValueError("expected a regular checkpoint file")
-        body = json.loads(self._path.read_text(encoding="utf-8"), object_pairs_hook=_unique_keys)
+        try:
+            body = json.loads(self._path.read_text(encoding="utf-8"), object_pairs_hook=_unique_keys)
+            # Each payload is wrapped by the checkpoint, records array and row.
+            check_json(body, max_depth=MAX_JSON_DEPTH + 3)
+        except RecursionError as exc:
+            raise ValueError("excessive checkpoint nesting") from exc
         if type(body) is not dict or "records" not in body:
             raise ValueError("invalid checkpoint")
         revision = body.pop("sha256", None)
