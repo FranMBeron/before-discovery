@@ -83,3 +83,26 @@ class AgentLimits(unittest.TestCase):
             spent = sum(r["used"] for r in checkpoint["records"])
             self.assertEqual(checkpoint["token_limit"] - spent,
                              self.fixture.spec["limits"]["tokens"] - cost)
+
+    def test_stalls_cancel_and_truncate_at_actual_grant_boundary(self):
+        from offline_process import Channel
+        grant = Channel.grant
+        for index, (fault, mode, status) in enumerate((
+                ("partial", "partial", "crash"), ("timeout", "stall", "timeout"),
+                ("cancel", "stall", "interrupted"))):
+            seen = []
+            children = []
+
+            def track(channel, action, **kwargs):
+                seen.append(kwargs.get("mode"))
+                children.append(channel.process)
+                return grant(channel, action, **kwargs)
+
+            with self.subTest(fault=fault), patch.object(Channel, "grant", track):
+                row, obs, book = self.trial(index, fault)
+                self.assertEqual(row["status"], status)
+                self.assertEqual(seen[-1], mode)
+                self.assertIsNone(book.pending["receipt"])
+                self.assertIsNone(obs["metrics"]["tokens"])
+                self.assertIsNotNone(children[-1].returncode)
+                self.assertTrue(children[-1].stdin.closed and children[-1].stdout.closed)

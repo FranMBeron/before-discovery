@@ -53,6 +53,14 @@ def main():
             raise ValueError("stale action")
         seen.add(grant["action"])
         mode = grant["mode"]
+        if mode in ("partial", "stall"):
+            # The operation ran, but no complete reply reaches the controller.
+            session.execute()
+            sys.stdout.buffer.write(b'{"action":')
+            sys.stdout.buffer.flush()
+            if mode == "stall":
+                sys.stdin.buffer.read(1)
+            return
         if mode == "restore":
             result = grant["result"]
         elif mode == "transient" and intent["kind"] == "provider":

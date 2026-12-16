@@ -167,16 +167,12 @@ class Trial:
         self._claim(action)
         if fault == "claimed":
             self._restore()
-        if fault == "cancel":
-            raise InterruptedError("injected cancellation")
-        if fault == "timeout":
-            raise TimeoutError("injected timeout")
         transient = index == 1 and self.fault == "retry"
-        result, status = self.channel.grant(action, mode="transient" if transient else "perform")
+        mode = {"cancel": "stall", "timeout": "stall", "partial": "partial"}.get(
+            fault, "transient" if transient else "perform")
+        result, status = self.channel.grant(action, mode=mode, cancel_partial=fault == "cancel")
         if fault == "lost":
             self._restore()
-        if fault == "partial":
-            raise EOFError("injected partial result")
         if fault == "recorded":
             usage, seconds = self.meter.delta(kind)
             self.book.record(action, result, usage, seconds, status)
@@ -212,7 +208,8 @@ class Trial:
         except _Stop as exc:
             status, cause = "interrupted", str(exc)
         except TimeoutError:
-            status, cause = "timeout", "deadline"
+            status = "timeout"
+            cause = "stalled_reply" if self.fault == "timeout" else "deadline"
         except InterruptedError:
             status, cause = "interrupted", "cancelled"
         except LimitError:

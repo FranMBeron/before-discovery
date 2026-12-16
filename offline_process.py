@@ -147,8 +147,9 @@ class Channel:
             self.close()
             raise
 
-    def receive(self):
+    def receive(self, *, stall=False, cancel_partial=False):
         buf = bytearray()
+        partial_deadline = self.meter.deadline
         with selectors.DefaultSelector() as selector:
             selector.register(self.process.stdout, selectors.EVENT_READ)
             while len(buf) < MAX_PACKET:
@@ -156,12 +157,20 @@ class Channel:
                 space = min(MAX_PACKET - len(buf), self.meter.bytes_left)
                 if space <= 0:
                     raise LimitError("no remaining worker traffic allowance")
-                if not selector.select(min(0.05, max(0, self.meter.deadline - time.monotonic()))):
+                if time.monotonic() >= partial_deadline:
+                    raise TimeoutError("stalled reply")
+                if not selector.select(min(0.05, max(0, partial_deadline - time.monotonic()))):
                     continue
                 chunk = os.read(self.process.stdout.fileno(), space)
                 if not chunk:
                     raise EOFError("incomplete worker response")
                 self.meter.traffic += len(chunk)
+                if not buf and stall:
+                    # This injected fixture never terminates its first line.
+                    # Time out the incomplete frame without changing other caps.
+                    partial_deadline = min(partial_deadline, time.monotonic() + .05)
+                    if cancel_partial:
+                        raise InterruptedError("cancelled while reading partial reply")
                 buf.extend(chunk)
                 if b"\n" in chunk:
                     try:
@@ -177,9 +186,9 @@ class Channel:
                     return packet
         raise ValueError("worker exceeded packet bound")
 
-    def grant(self, action, *, mode="perform", result=None):
+    def grant(self, action, *, mode="perform", result=None, cancel_partial=False):
         if (type(action) is not str or not action.strip() or action in self._seen
-                or mode not in ("perform", "transient", "restore")
+                or mode not in ("perform", "transient", "restore", "partial", "stall")
                 or (type(result) is not dict if mode == "restore" else result is not None)):
             raise ValueError("invalid or duplicate worker grant")
         grant = dict(mode=mode, action=action, intent=digest(self.intent))
@@ -205,7 +214,7 @@ class Channel:
                     if written is not None:
                         self.meter.traffic += written
                         data = data[written:]
-        packet = self.receive()
+        packet = self.receive(stall=mode == "stall", cancel_partial=cancel_partial)
         if (packet.keys() != {"action", "result", "intent", "status"} or packet["action"] != action
                 or packet["status"] != ("failed" if mode == "transient" else "ok")
                 or type(packet["result"]) is not dict or type(packet["intent"]) is not dict):
