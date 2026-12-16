@@ -220,6 +220,8 @@ def _exchange(proc, context, deadline, cancel, max_bytes):
                     diagnostic = diagnostic or bool(chunk.strip())
                     del chunk
                 if max_bytes < 0:
+                    if complete and pipe is proc.stderr:
+                        return bytes(output), diagnostic, "output limit exceeded"
                     raise CodexError("output limit exceeded")
                 if pipe is proc.stdout:
                     output.extend(chunk)
@@ -286,6 +288,7 @@ class CodexTransport:
         try:
             with tempfile.TemporaryDirectory() as cwd:
                 Path(cwd, "schema.json").write_text(self.schema, encoding="utf-8")
+                _check(deadline, self.cancel)
                 with subprocess.Popen(args, cwd=cwd, env=env, start_new_session=True,
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                       stderr=subprocess.PIPE, bufsize=0) as proc:
@@ -299,6 +302,7 @@ class CodexTransport:
                                 aborted = str(error)
                     finally:
                         # The leader may have exited while descendants hold pipes.
+                        proc.poll()
                         try:
                             os.killpg(proc.pid, signal.SIGKILL)
                         except ProcessLookupError:
@@ -308,6 +312,11 @@ class CodexTransport:
             try:
                 reply = _parse(output, self.matches, max_tokens)
             except CodexError as exc:
+                if not aborted:
+                    try:
+                        _check(deadline, self.cancel)
+                    except CodexError as late:
+                        aborted = str(late)
                 if aborted:
                     raise CodexError(aborted, exc.observed, exc.usage) from None
                 raise
