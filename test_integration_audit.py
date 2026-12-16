@@ -238,6 +238,22 @@ class InvestigationAudit(unittest.TestCase):
         self.assertLessEqual(price, request["hold"]["cost"])
         return count, price
 
+    def test_cancelled_reservation_is_not_a_claim_or_an_attempt(self):
+        cancel = Event()
+
+        def stop(stage, job, request):
+            if stage == "prepared" and request["kind"] == "retry":
+                cancel.set()
+
+        report = self.execute(cancel=cancel, checkpoint=stop)
+        first = report["trials"][0]
+        self.assertEqual(first["reason"], "cancelled")
+        self.assertEqual(first["accounting"]["attempts"], 1)
+        self.assertEqual(first["actions"], 2)
+        self.assertEqual(first["retries"], 0)
+        self.assertEqual(first["accounting"]["claims"], first["actions"])
+        self.assertEqual(self.execute(mode="verify"), report)
+
     def test_matched_block_interruption_receipts_privacy_and_blind_replay(self):
         report, claims, calls = self.interrupted_block()
         trials = report["trials"]
@@ -304,6 +320,14 @@ class InvestigationAudit(unittest.TestCase):
                 cost += price
             account = trial["accounting"]
             self.assertEqual(account["attempts"], len(turns))
+            self.assertEqual(account["claims"], trial["actions"])
+            if trial["success"]:
+                from executor_resources import total
+                delivered = total([r["receipt"]["usage"] for r in diary["records"]])
+                self.assertEqual(trial["time_to_valid"], delivered["wall_seconds"])
+                self.assertLessEqual(trial["time_to_valid"], trial["observed"]["wall_seconds"])
+            else:
+                self.assertEqual(trial["censored_at"], trial["observed"]["wall_seconds"])
             self.assertEqual(account["total_tokens"], None if trial["pending"] else tokens)
             self.assertEqual(account["total_cost"], None if trial["pending"] else cost)
             self.assertEqual(account["outstanding"] is not None, trial["pending"])

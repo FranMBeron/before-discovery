@@ -165,14 +165,19 @@ def _report(deps, manifest, scenes, slots, journals):
         coding = [row for row in slot.history if row["op"] in ("edit", "test", "restore")]
         score = assess(deps.mission, raw, truth, observations, submission, coding, status)
         elapsed = outcome["observed"]["wall_seconds"]
+        # The last settled receipt timestamps the delivery. Post-delivery
+        # settlement and sealing still count against the full slot ceilings.
+        delivered = meter.total(slot.charges)["wall_seconds"] if score["success"] else None
+        records = journal.records
+        claims = [record for record in records if record["stage"] != "prepared"]
         rows.append(dict(**score, block=job["block"], arm=job["arm"], session=job["session"],
                          observed=outcome["observed"], pending=status == "pending",
                          tests=tests, probes=slot.probes,
-                         time_to_valid=elapsed if score["success"] else None,
+                         time_to_valid=delivered,
                          censored_at=None if score["success"] else elapsed,
-                         actions=len(journal.records), retries=sum(
-                             row["request"]["kind"] == "retry" for row in journal.records),
-                         evidence=digest([journal.records, outcome])))
+                         actions=len(claims), retries=sum(
+                             row["request"]["kind"] == "retry" for row in claims),
+                         evidence=digest([records, outcome])))
     return aggregate(rows)
 
 
