@@ -112,7 +112,74 @@ settings, model identity, tool isolation and usage before future live use.
 - **Domain** · `archives.py` and `geometry.py` are optional astronomy primitives.
   Keep target-specific logic outside both the controller and C policy.
 
-## Offline implementation and verification boundaries
+## Generated FITS executor
+
+`executor.py` is an external, serial controller. Its command line accepts a
+fresh output location, an unsigned seed and an optional fixture fault profile.
+The local environment must already contain NumPy and Astropy. No argument
+accepts a model, command, executable, credential, input path or server.
+
+```sh
+tmp=$(mktemp -d)
+root="$tmp/cycle"
+pin=$(.venv/bin/python -B -m executor prepare "$root" --seed 101)
+.venv/bin/python -B -m executor run "$root" --pin "$pin"
+.venv/bin/python -B -m executor resume "$root" --pin "$pin"
+.venv/bin/python -B -m executor verify "$root" --pin "$pin"
+```
+
+Keep the returned digest separately. Use a different, absent root and add
+`--faulted` to prepare to exercise malformed provider evidence, a worker
+exit, transient replies, abstention and omissions. The clean export driver
+additionally kills five controller processes during the adverse cycle.
+`python3 -m benchmark` is still a preview.
+
+- **Freeze and dispatch.** The controller derives six generated deliveries,
+  commits to the hidden keys, sources, versions, interfaces, tariff, model,
+  settings, brief and seven limits, then publishes all 18 journal bindings
+  before granting work. Each campaign has a fresh nonce. Every open checks
+  the caller's digest, regenerates the bytes and verifies the complete plan.
+  Trusted Python tests can supply replacement provider, workspace and mission
+  modules through `Dependencies`. Keep the same frozen offline transport
+  identity. Files in a campaign cannot select these dependencies.
+- **Plan and act.** Each session uses explicit turn contexts and disposable
+  JSONL fixture processes. The Codex parser validates a dated synthetic
+  revision, settings, action, usage and decision. A billed transient can
+  consume one additional grant for the identical context. Only trusted
+  prewritten Python executes. The editable file selects a calibration rule.
+  The exercise deliberately fails a child test, revises the rule and retests.
+  Verification checks the last tested revision and reconstructs receipts
+  without calling a planner or starting participant code.
+- **Compare.** All arms receive the raw interface. A's fixed array program
+  uses public rectangular windows. B and C can also call the same registered
+  stack. Only C constructs `harness.runtime.Runtime`, reserves proposals and
+  resolves hypotheses from evidence. Its third measurement uses the two
+  selected signed probe summaries. The evaluator independently reconstructs
+  exposures, controls, empty cases and injections. It sees no arm or session.
+  Assignment-level aggregation retains six pairs per contrast.
+- **Recover.** A prepared operation may be claimed once. A lost claim or
+  unknown reply stays pending. A recorded result can be settled after
+  validating its scope and private files. Settled work is folded into
+  participant state without dispatch. A private C projection is disposable.
+  The durable input for reconstruction is the controller journal. A separate
+  anchor pins both journal copies across interrupted renames. Coordinated
+  replacement of all three remains outside the local trust model.
+- **Account.** A serial reservation holds remaining time and peak memory
+  plus bounded logical bytes, tokens, GPU and price units. Metering uses local
+  monotonic time, process CPU plus reaped children and conservative RSS peaks.
+  Logical bytes count fixture files, planner pipes and FITS payloads. Internal
+  integrity checks and journal traffic are excluded from byte counts. Abrupt
+  death can lose elapsed time since the last sample. Unknown costs remain
+  outside observed subtotals and preclude complete totals. Scoring time is
+  measured separately. The CPU-only scripts have zero GPU use. All provider
+  counters and tariffs are invented.
+- **Boundary.** Local directories share an OS user. An audit hook, clean
+  environment and child limits protect the trusted exercise only. Inert
+  namespace, mount and cgroup observations can be checked against each slot
+  and compared for reuse. Even a structurally valid proof leaves real use
+  blocked. See `DEVELOPMENT.md` for server prerequisites and export evidence.
+
+## Earlier offline implementation and verification boundaries
 
 The software checks have three entry points. `benchmark.preview` illustrates
 the balanced design. `controller.measured_cycle` and `measured_sky_cycle`
