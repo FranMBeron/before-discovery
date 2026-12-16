@@ -85,3 +85,24 @@ participant context.
 
 Any unexplained difference fails the command. These checks support software
 verification only and cannot establish experimental readiness.
+
+## Clean local export
+
+Run after committing the source and reference files locally. This command
+exports HEAD into a temporary directory, prints a content inventory, runs
+the comparison checks and isolated science bridge tests, and checks both
+seeds. Append `--seed 101` or `--seed 202` to narrow the diagnostic run.
+
+```sh
+python3 -ISB rust/differential/export.py --python-only
+```
+
+For a full check on a machine with an existing trusted local Rust toolchain,
+replace the example directory below with its canonical absolute bin path.
+Use the real cargo, rustc and rustdoc binaries. The driver rejects symlinks
+and known rustup proxies, clears inherited settings and supplies an empty
+Cargo home. It runs locked offline tests and build before both comparisons.
+
+```sh
+python3 -ISB rust/differential/export.py --toolchain /absolute/toolchain/bin
+```
