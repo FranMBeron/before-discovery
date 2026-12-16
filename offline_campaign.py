@@ -10,11 +10,10 @@ import time
 from agent_control import BASE, TOOLS, RUNTIME, Trial, action_id, files_for
 from agent_audit import assess
 from evaluator import aggregate
-from offline_process import Meter
 from campaign import build_campaign, synthetic_evidence, validate_campaign, verify_receipts
 from controller import _ROUTES
 from ledger import digest, DurableSnapshot
-from offline_process import encode
+from offline_process import Meter, encode
 from sky_task import SkyDomain
 from synthetic_sky import make_scene, sky_tools
 
@@ -179,7 +178,29 @@ def _score(fixture, evidence, rows, dx, adverse):
         # ledger, withhold the entire missing score from matched aggregation.
         if fault != "omitted":
             scores[workspace] = score
-    return aggregate(jobs, scores)
+    summary = aggregate(jobs, scores)
+    # The blinded evaluator cannot infer spend from an absent submission.
+    # Reconcile confirmed expenses from the controller even for those slots.
+    costs = {}
+    for arm, stats in summary["arms"].items():
+        amount = missing = pending = 0
+        for job, row in zip(jobs, rows):
+            if job["arm"] != arm:
+                continue
+            for action in row["records"]:
+                if not action["settled"]:
+                    pending += 1
+                    continue
+                cost = action["receipt"]["usage"]["cost"]
+                amount += cost
+                if job["workspace"] not in scores:
+                    missing += cost
+        costs[arm] = dict(
+            assigned=stats["assigned"], confirmed_cost=amount, missing_score_cost=missing,
+            unsettled_actions=pending, total_cost=None if pending else amount,
+            cost_per_assigned=None if pending else amount/stats["assigned"],
+            cost_per_success=None if pending or not stats["successes"] else amount/stats["successes"])
+    return dict(summary, controller_costs=costs)
 
 
 def exercise(seed, dx, *, adverse=False):

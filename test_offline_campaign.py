@@ -112,6 +112,21 @@ class IntegratedTests(unittest.TestCase):
                     self.assertTrue(history[-1]["claimed"])
         self.assertEqual([c["assigned_pairs"] for c in self.snapshot["summary"]["contrasts"].values()], [6]*3)
 
+    def test_external_charges_survive_missing_results_and_unresolved_work(self):
+        costs = self.snapshot["summary"]["controller_costs"]
+        self.assertEqual(costs["A"]["assigned"], 6)
+        self.assertEqual(costs["A"]["missing_score_cost"], 12)
+        self.assertGreaterEqual(costs["A"]["confirmed_cost"], 12 + 14 + 12)
+        self.assertEqual(costs["B"]["unsettled_actions"], 2)
+        self.assertIsNone(costs["B"]["total_cost"])
+        self.assertIsNone(costs["C"]["cost_per_success"])
+        for arm, usage in self.clean["summary"]["controller_costs"].items():
+            self.assertEqual(usage["confirmed_cost"], 72)
+            self.assertEqual(usage["total_cost"], 72)
+            self.assertEqual(usage["cost_per_success"], 12)
+            self.assertEqual(usage["cost_per_assigned"], 12)
+            self.assertEqual(usage["unsettled_actions"], 0)
+
     def test_verified_replay_twice_without_calls_or_mutation(self):
         for snapshot, anchors, seed, side, adverse in (
                 (self.snapshot, self.anchors, 101, 4, True), (self.clean, self.pins, 202, -4, False)):
