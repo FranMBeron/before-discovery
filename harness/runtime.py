@@ -19,8 +19,13 @@ from .planning import Policy, validate_proposal
 class Request:
     action: ActionId
     kind: str
-    payload: dict
+    _payload: dict
     tokens: int
+
+    @property
+    def payload(self):
+        """Expose the authorized arguments without lending mutable state."""
+        return deepcopy(self._payload)
 
 
 class Runtime:
@@ -94,6 +99,11 @@ class Runtime:
     @property
     def result(self):
         return deepcopy(self._result)
+
+    @property
+    def records(self):
+        """Detached, trial-local action history for trusted receipt auditing."""
+        return self._store.records
 
     @property
     def remaining(self):

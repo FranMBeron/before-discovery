@@ -62,16 +62,21 @@ def fingerprint(domain: Domain, registry) -> str:
             raise ValueError("invalid domain method signature") from exc
     classes = [[cls.__module__, cls.__qualname__] for cls in (type(domain), type(registry))]
     for name in ("validate", "execute"):
-        # Registry instances may have an instrumentation wrapper. Pin the
-        # concrete class dispatch implementation underneath that wrapper.
-        method = getattr(type(registry), name, None)
-        methods[name] = _identity(method)
+        # Execution may be wrapped by the trusted worker for instrumentation.
+        # Input validation always runs inside the authorization boundary.
+        method = getattr(registry, name, None)
+        methods[name] = _identity(method if name == "validate" else getattr(type(registry), name, None))
         try:
-            inspect.signature(method.__get__(registry)).bind(None, None)
+            inspect.signature(method).bind(None, None)
         except TypeError as exc:
             raise ValueError("invalid registry method signature") from exc
     handlers = {}
     if isinstance(registry, ToolRegistry):
         # The schema digest intentionally excludes handler selection.
-        handlers = {name: _identity(op.handler) for name, op in registry._operations.items()}
+        for name, op in registry._operations.items():
+            handlers[name] = _identity(op.handler)
+            try:
+                inspect.signature(op.handler).bind(**{arg.name: arg.minimum for arg in op.arguments})
+            except TypeError as exc:
+                raise ValueError("operation does not accept its declared arguments") from exc
     return digest([version, *pins, classes, methods, handlers])

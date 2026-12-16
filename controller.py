@@ -162,6 +162,12 @@ def _receipt(output, request_hash, request, root):
         ceiling = request["limits"]["tokens"]
         replay = Runtime(state, request["session"], request["protocol_sha256"],
                          SyntheticTools(request["inputs"]), ceiling, Policy(1, 512, 2), resume=True)
+        expected = dict(name="pair_sum.v1", arguments=dict(input_sha256=request["input_sha256"], index=0),
+                        prediction=0, stop="always", max_tokens=1, refs=[])
+        history = replay.records
+        if ([row["used"] for row in history] != [2, 0]
+                or digest(history[1]["proposal"]) != digest(expected)):
+            raise ValueError("checkpoint differs from scripted action or usage")
         if (replay.status != "complete" or replay.remaining != ceiling - packet["simulated_tokens"]
                 or digest(replay.result) != packet["report"]["evidence_sha256"]):
             raise ValueError("worker report differs from checkpoint")
