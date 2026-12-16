@@ -4,6 +4,7 @@ import json
 from typing import Iterator, Optional
 
 from ledger import digest
+from .jsonutil import check_json
 
 
 def _text(value: str) -> None:
@@ -12,29 +13,11 @@ def _text(value: str) -> None:
     value.encode("utf-8")
 
 
-def _check_json(value) -> None:
-    # JSON encoding silently converts tuples and non-string keys, which could
-    # make two different artifacts appear identical after replay.
-    if type(value) is dict:
-        for key, item in value.items():
-            if type(key) is not str:
-                raise ValueError("expected string keys")
-            key.encode("utf-8")
-            _check_json(item)
-    elif type(value) is list:
-        for item in value:
-            _check_json(item)
-    elif type(value) is str:
-        value.encode("utf-8")
-    elif value is not None and type(value) not in (bool, int, float):
-        raise ValueError("expected a JSON value")
-
-
 def _artifact_digest(artifact: dict) -> str:
     if type(artifact) is not dict:
         raise ValueError("expected an artifact object")
     try:
-        _check_json(artifact)
+        check_json(artifact)
         return digest(artifact)
     except RecursionError as exc:
         raise ValueError("invalid JSON artifact") from exc

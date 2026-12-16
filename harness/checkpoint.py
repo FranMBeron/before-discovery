@@ -10,30 +10,14 @@ import stat
 
 from ledger import atomic_write, digest
 from .budget import ActionId, TrialBudget
-
-
-def _check_json(value):
-    # json.dumps silently coerces tuple values and non-string keys on round trip.
-    if type(value) is dict:
-        for key, item in value.items():
-            if type(key) is not str:
-                raise ValueError("expected string keys")
-            key.encode("utf-8")
-            _check_json(item)
-    elif type(value) is list:
-        for item in value:
-            _check_json(item)
-    elif type(value) is str:
-        value.encode("utf-8")
-    elif value is not None and type(value) not in (bool, int, float):
-        raise ValueError("expected a JSON value")
+from .jsonutil import check_json
 
 
 def _payload(value):
     if type(value) is not dict or not value:
         raise ValueError("expected a nonempty JSON object")
     try:
-        _check_json(value)
+        check_json(value)
         return deepcopy(value)
     except RecursionError as exc:
         raise ValueError("invalid JSON payload") from exc
