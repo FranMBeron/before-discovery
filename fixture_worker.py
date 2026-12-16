@@ -1,4 +1,4 @@
-"""Trusted, single-use arithmetic fixture for the offline process controller."""
+"""Trusted, single-use fixtures for the offline process controller."""
 import json
 from pathlib import Path
 import sys
@@ -73,8 +73,17 @@ def _main():
         raise ValueError("expected an isolated temporary worker copy")
     # Only the staged allowlist augments the isolated interpreter's standard library.
     sys.path.insert(0, str(code))
-    request = json.loads(sys.stdin.buffer.read(4096))
-    packet = _run(request)
+    data = sys.stdin.buffer.read(131073)
+    if len(data) > 131072:
+        raise ValueError("oversized fixture request")
+    request = json.loads(data)
+    if request.get("task") == "sky-pair.v1":
+        from sky_worker import run
+        packet = run(request)
+    elif "task" not in request:
+        packet = _run(request)
+    else:
+        raise ValueError("unknown offline task")
     sys.stdout.buffer.write(json.dumps(packet, sort_keys=True, allow_nan=False).encode())
 
 

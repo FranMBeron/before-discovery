@@ -1,4 +1,4 @@
-"""Measured, serial offline check over trusted arithmetic fixtures only.
+"""Measured, serial offline checks over trusted arithmetic and image fixtures.
 
 Temporary copies and distinct interpreters reduce accidental state sharing.
 The children run as the same user, with no filesystem or network sandbox.
@@ -34,11 +34,20 @@ _PRIVATE = ("home", "scratch", "cache", "conversation")
 _MAX_OUTPUT = 4096
 
 
-def _sources():
+def _files(arm, sky):
+    names = _BASE + (("sky_worker.py",) if sky else ())
+    if arm in ("B", "C"):
+        names += ("synthetic_sky.py", "tool_registry.py") if sky else _TOOLS
+    if arm == "C":
+        names += _RUNTIME + (("sky_task.py",) if sky else ())
+    return names
+
+
+def _sources(sky=False):
     """Freeze one trusted source image before any trial starts."""
     base = Path(__file__).resolve().parent
     files = {}
-    for name in _BASE + _TOOLS + _RUNTIME:
+    for name in _files("C", sky):
         path = base / name
         if path.resolve() != path or not path.is_file():
             raise ValueError("expected regular fixture sources")
@@ -144,21 +153,31 @@ def _receipt(output, request_hash, request, root):
     if type(output) is not bytes or not 0 < len(output) <= _MAX_OUTPUT:
         raise ValueError("missing or oversized worker output")
     packet = json.loads(output)
-    if (type(packet) is not dict or packet.keys() != {
-            "request_sha256", "simulated_tokens", "report", "state_sha256"}
+    sky = request.get("task") == "sky-pair.v1"
+    fields = {"request_sha256", "simulated_tokens", "report", "state_sha256"}
+    if sky:
+        fields.add("measurements")
+    if (type(packet) is not dict or packet.keys() != fields
             or json.dumps(packet, sort_keys=True, allow_nan=False).encode() != output
             or packet["request_sha256"] != request_hash
-            or type(packet["simulated_tokens"]) is not int or packet["simulated_tokens"] != 2
+            or type(packet["simulated_tokens"]) is not int or packet["simulated_tokens"] != (4 if sky else 2)
             or not _evidence_valid(packet["report"])):
         raise ValueError("invalid worker receipt")
+    if sky:
+        from sky_check import validate_measurements
+        validate_measurements(request["inputs"], packet)
     if request["route"] == "runtime":
-        from fixture_tools import SyntheticTools
-        from harness.planning import Policy
-        from harness.runtime import Runtime
         # Read back the closed checkpoint for this exact session. No dispatch.
         state = root / "scratch/state.json"
         if not 0 < state.stat().st_size <= 65536 or packet["state_sha256"] != file_digest(state):
             raise ValueError("changed checkpoint")
+        if sky:
+            from sky_check import verify_checkpoint
+            verify_checkpoint(state, request, packet)
+            return packet
+        from fixture_tools import SyntheticTools
+        from harness.planning import Policy
+        from harness.runtime import Runtime
         ceiling = request["limits"]["tokens"]
         replay = Runtime(state, request["session"], request["protocol_sha256"],
                          SyntheticTools(request["inputs"]), ceiling, Policy(1, 512, 2), resume=True)
@@ -186,7 +205,11 @@ def _trial(job, request, image):
     if (arm not in _ROUTES or request["route"] != _ROUTES[arm] or job["tools"] is not (arm in "BC")
             or job["harness"] is not (arm == "C")):
         raise ValueError("inconsistent dispatch")
-    names = _BASE + (_TOOLS if arm in "BC" else ()) + (_RUNTIME if arm == "C" else ())
+    if "task" in request and request["task"] != "sky-pair.v1":
+        raise ValueError("unknown fixture")
+    sky = "task" in request
+    names = _files(arm, sky)
+    minimum = (4 if sky else 2) + int(arm == "C")
     files = {name: image[name] for name in names}
     # No child cost before dispatch. A lost measurement after dispatch is unknown.
     worker_cpu = 0.0
@@ -201,7 +224,7 @@ def _trial(job, request, image):
                 status = "timeout"
             # C must hold one extra token for the tool, then releases it
             # unused. All arms share the same ceiling and simulated charge.
-            elif (limits["tokens"] < (3 if arm == "C" else 2)
+            elif (limits["tokens"] < minimum
                   or time.thread_time() - cpu >= limits["cpu_seconds"]):
                 status = "budget_exhausted"
             else:
@@ -237,6 +260,8 @@ def _trial(job, request, image):
         "controller_cpu_seconds": controller_cpu, "simulated_tokens": packet.get("simulated_tokens"),
         "report": packet.get("report"), "state_sha256": packet.get("state_sha256"),
     }
+    if sky:
+        row["measurements"] = packet.get("measurements")
     return row, _observe(observer, row)
 
 
@@ -274,11 +299,43 @@ def _fixture(seed):
     return plan, image, common, header, rules, replay
 
 
+def _sky_fixture(seed, injected):
+    if type(injected) is not bool:
+        raise ValueError("expected a synthetic fixture switch")
+    plan = preview(seed)
+    validate_preview(plan)
+    from synthetic_sky import make_scene
+    from sky_check import decisions, reference
+
+    image = _sources(sky=True)
+    source_hash = digest({name: sha256(data).hexdigest() for name, data in image.items()})
+    inputs = make_scene(seed, size=25, frames=5, flux=60., injected=injected)
+    input_hash = digest(inputs)
+    brief = "Measure ADU flux and uncertainty at dx=6 then dx=0, dy=0. Flag S/N >= 15."
+    protocol = digest(["sky-pair.v1", plan["shared_sha256"], brief, input_hash, source_hash])
+    common = dict(task="sky-pair.v1", protocol_sha256=protocol, limits=plan["shared"]["limits"],
+                  brief=brief, inputs=inputs, input_sha256=input_hash)
+    header = dict(mode="measured-sky-check", live_ready=False, plan_sha256=digest(plan),
+                  input_sha256=input_hash, source_sha256=source_hash, protocol_sha256=protocol)
+    # The integer labels never enter the request. The expected decision and
+    # the independently recomputed decision are separate evaluator inputs.
+    return plan, image, common, header, freeze("sky-pair.v1", int(injected), 0), decisions(reference(inputs))
+
+
 def measured_cycle(seed=42):
     """Run only the 18 generated assignments. Return telemetry and blinded scores."""
+    return _measure(_fixture, seed)
+
+
+def measured_sky_cycle(seed=42, *, injected=True):
+    """Fixed nominal and displaced aperture check, never a scientific search."""
+    return _measure(_sky_fixture, seed, injected)
+
+
+def _measure(fixture, *args):
     start = time.monotonic()
     cpu = time.thread_time()
-    plan, image, common, header, rules, replay = _fixture(seed)
+    plan, image, common, header, rules, replay = fixture(*args)
     cycle_nonce = token_hex(32)
     prep = {"wall_seconds": time.monotonic() - start, "cpu_seconds": time.thread_time() - cpu}
     rows = []
@@ -303,10 +360,14 @@ def _seconds(value):
 
 
 def _verify_row(row, job, common):
-    if type(row) is not dict or row.keys() != {
+    sky = common.get("task") == "sky-pair.v1"
+    fields = {
             "workspace", "block", "arm", "session", "input_sha256", "request_sha256", "dispatched",
             "status", "wall_seconds", "worker_cpu_seconds", "controller_cpu_seconds",
-            "simulated_tokens", "report", "state_sha256"}:
+            "simulated_tokens", "report", "state_sha256"}
+    if sky:
+        fields.add("measurements")
+    if type(row) is not dict or row.keys() != fields:
         raise ValueError("unexpected telemetry fields")
     for name in ("workspace", "block", "arm"):
         if type(row[name]) is not type(job[name]) or row[name] != job[name]:
@@ -325,12 +386,16 @@ def _verify_row(row, job, common):
             or status not in ("ok", "timeout", "crash", "budget_exhausted", "rejected")):
         raise ValueError("invalid measured event")
     if row["report"] is None:
-        if status == "ok" or row["state_sha256"] is not None or row["simulated_tokens"] is not None:
+        if (status == "ok" or row["state_sha256"] is not None or row["simulated_tokens"] is not None
+                or row.get("measurements") is not None):
             raise ValueError("unexpected empty receipt")
     elif (not dispatched or worker is None or not _evidence_valid(row["report"])
-          or type(row["simulated_tokens"]) is not int or row["simulated_tokens"] != 2
+          or type(row["simulated_tokens"]) is not int or row["simulated_tokens"] != (4 if sky else 2)
           or (not _hash(row["state_sha256"]) if job["harness"] else row["state_sha256"] is not None)):
         raise ValueError("invalid measured receipt")
+    elif sky:
+        from sky_check import validate_measurements
+        validate_measurements(common["inputs"], row)
     observation = _observe(Observer(common["limits"]), row)
     exceeded = observation["exceeded"]
     if "wall_seconds" in exceeded:
@@ -357,7 +422,16 @@ def verify_measured(snapshot, seed=42):
     no longer exist. These unsigned hashes cannot prove execution or prevent
     a coordinated rewrite of the measurements and their commitments.
     """
-    plan, _, common, header, rules, replay = _fixture(seed)
+    _verify(snapshot, _fixture(seed))
+
+
+def verify_measured_sky(snapshot, seed=42, *, injected=True):
+    """Reconstruct the generated input and score without invoking participants."""
+    _verify(snapshot, _sky_fixture(seed, injected))
+
+
+def _verify(snapshot, fixture):
+    plan, _, common, header, rules, replay = fixture
     try:
         if (type(snapshot) is not dict
                 or json.loads(json.dumps(snapshot, allow_nan=False)) != snapshot):
