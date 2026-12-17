@@ -1,0 +1,185 @@
+.bd-assistant {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  background: var(--panel);
+  color: var(--text);
+  line-height: 1.5;
+}
+.bd-assistant [role="tabpanel"]:not([hidden]) {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.bd-assistant button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 6px;
+  min-height: 26px;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.bd-assistant button:hover:not(:disabled) { background: var(--raised); color: var(--text) }
+.bd-assistant button:disabled { cursor: default; opacity: .55 }
+.bd-assistant svg { flex: none }
+.bd-assistant :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+.bd-a-tabs {
+  flex: none;
+  display: flex;
+  border-bottom: 1px solid var(--line);
+}
+.bd-a-tabs button {
+  flex: 1;
+  height: 40px;
+  margin-bottom: -1px;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 550;
+}
+.bd-a-tabs button[aria-selected=true] {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+.bd-a-tabs span, .bd-a-speaker span, .bd-a-meta span, .bd-a-event-meta {
+  font: 11px/1.5 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.bd-a-chat-scroll, .bd-a-feed {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  overflow-wrap: anywhere;
+}
+.bd-a-chat-scroll { flex: 1; padding: 18px 16px }
+.bd-a-chat-scroll p { margin: 8px 0 10px }
+.bd-a-speaker, .bd-a-meta, .bd-a-progress, .bd-a-error {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.bd-a-speaker, .bd-a-meta { font-size: 12px; font-weight: 600 }
+.bd-a-speaker span, .bd-a-meta span { margin-left: auto }
+.bd-a-speaker svg, .bd-a-prompts svg, .bd-a-progress { color: var(--accent) }
+.bd-a-prompts { display: grid; gap: 2px; margin-left: -6px }
+.bd-a-prompts button { justify-content: start; text-align: left; font-size: 12px }
+.bd-a-turn {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 16px;
+}
+.bd-a-question { white-space: pre-wrap; padding-bottom: 6px }
+.bd-a-error { color: var(--red); align-items: flex-start }
+.bd-a-muted { color: var(--muted) }
+.bd-a-links { display: flex; flex-wrap: wrap; gap: 6px }
+.bd-a-links button, .bd-assistant .bd-a-retry {
+  color: var(--accent);
+  font-size: 12px;
+  border: 1px solid var(--line);
+  padding-inline: 8px;
+}
+.bd-a-compose { flex: none; padding: 4px 12px 12px }
+.bd-a-context, .bd-a-box > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--muted);
+}
+.bd-a-context { margin: 0 -4px 5px; font-size: 12px }
+.bd-a-context button:first-child { color: var(--accent) }
+.bd-a-box, .bd-a-search {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px;
+}
+.bd-a-box:focus-within, .bd-a-search:focus-within { border-color: var(--accent) }
+.bd-a-box textarea, .bd-a-search input {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  font: inherit;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  outline: none;
+  resize: none;
+}
+.bd-a-box textarea::placeholder, .bd-a-search input::placeholder { color: var(--muted); opacity: 1 }
+.bd-a-box > div { font-size: 11px; min-height: 27px; margin-top: 6px }
+.bd-a-box button { background: var(--accent); color: var(--bg); padding: 5px }
+.bd-assistant .bd-a-stop {
+  position: absolute;
+  bottom: 22px;
+  right: 22px;
+  color: var(--red);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  font-size: 12px;
+}
+.bd-a-search {
+  margin: 14px 14px 4px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+.bd-a-feed { margin: 0; padding: 12px 10px; list-style: none }
+.bd-a-feed li { padding: 0 0 5px 12px; position: relative }
+.bd-a-feed li::before, .bd-a-feed li::after {
+  content: '';
+  position: absolute;
+  background: var(--line);
+}
+.bd-a-feed li:not(:last-child)::before { top: 15px; bottom: -15px; left: 7px; width: 1px }
+.bd-a-feed li::after { left: 4px; top: 12px; width: 7px; height: 7px; border-radius: 50% }
+.bd-a-feed li:first-child::after { background: var(--accent) }
+.bd-a-feed button {
+  width: 100%;
+  display: block;
+  padding: 7px 8px;
+  text-align: left;
+  font-size: 12px;
+}
+.bd-a-event-meta { display: flex; align-items: center; gap: 9px; margin-bottom: 4px }
+.bd-a-event-meta svg { margin-left: auto }
+.bd-a-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 20px;
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bd-a-progress svg { animation: bd-a-spin 1.2s linear infinite }
+}
+@keyframes bd-a-spin { to { transform: rotate(1turn) } }
+.bd-a-markers { margin: 14px 0 12px; font-size: 12px }
+.bd-a-markers > div {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 7px 5px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.bd-a-markers button { display: flex; width: 100%; gap: 10px; padding-inline: 7px }
+.bd-a-markers button[aria-pressed=true] { background: color-mix(in srgb, var(--accent) 9%, transparent) }
+.bd-a-markers button span { font: 12px var(--mono); color: var(--muted) }
+.bd-a-markers button span:last-child { margin-left: auto; color: var(--text) }
+.bd-a-markers button[aria-pressed=true] span { color: var(--accent) }
+.bd-a-reserve { padding-bottom: 56px }
