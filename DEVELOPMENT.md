@@ -7,6 +7,13 @@ windows. All eight native participants confirmed active by 20:49:46.
 Only generated software fixtures are in scope. The Python inventory at
 `0838926` and its four reference traces are read-only.
 
+## Pre-export freeze · 21:20:17 ART · 1367356
+
+| Scope | Owner / reviewer | Executed result | Remaining risk |
+|---|---|---|---|
+| 1–7 and Python | Integrator / rotating peers | Post-edit `.venv/bin/python -m unittest -v` 528/528 in 208.451 s. System suite 528 discovered, 43 skipped in 171.195 s. Fresh `python3 -m benchmark` matched the validated preview. New temporary 523-byte demo matched on `python3 -m bd replay`. | Standard interpreter lacks optional dependencies |
+| 8 | Differential / Observer, Integrator | Frozen implementation `e102367`. Root Python and harness files unchanged from `0838926`. Oracle adapter and references unchanged from `a3ece61`. | Pending two serial clean exports of this code |
+
 ## Thirty-minute checkpoint · 21:18:51 ART · 9529dbd
 
 | Gates | Owner / reviewer | Command and result at 30 min | Remaining verification |
