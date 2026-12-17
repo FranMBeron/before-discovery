@@ -55,6 +55,21 @@ pub fn lock(root: &Path) -> Result<File, String> {
     Ok(dir)
 }
 
+// Closing only the parent's handle can leave the lock held by another
+// thread's child between fork and exec. Release the shared description at
+// the transaction boundary. A process exit still closes handles normally.
+pub(crate) struct DirectoryGuard(File);
+
+impl Drop for DirectoryGuard {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+pub(crate) fn scoped_lock(root: &Path) -> Result<DirectoryGuard, String> {
+    lock(root).map(DirectoryGuard)
+}
+
 fn exists(path: &Path) -> Result<bool, String> {
     match fs::symlink_metadata(path) {
         Ok(_) => Ok(true),
@@ -335,7 +350,7 @@ impl Files {
         })
     }
 
-    fn guard(&self, create: bool) -> Result<File, String> {
+    fn guard(&self, create: bool) -> Result<DirectoryGuard, String> {
         let folder = parent(&self.projection)?;
         let pins = parent(&self.anchor)?;
         for dir in [folder, pins] {
@@ -345,7 +360,7 @@ impl Files {
             }
             open_checked(dir, true)?;
         }
-        lock(pins)
+        scoped_lock(pins)
     }
 
     fn recover(
@@ -580,6 +595,23 @@ mod tests {
             4 => journal.seal(&outcome()),
             _ => unreachable!(),
         }
+    }
+
+    #[test]
+    fn duplicate_descriptor_does_not_extend_an_ended_transaction() {
+        let dir = Temp::new();
+        let files = Files::new(&dir.path()).unwrap();
+        let transaction = files.guard(true).unwrap();
+        // Model the open file description shared with a concurrently
+        // spawning child before its close-on-exec descriptors disappear.
+        let inherited = transaction.0.try_clone().unwrap();
+        assert!(files.guard(false).is_err());
+        drop(transaction);
+        let next = files.guard(false).unwrap();
+        drop(inherited);
+        assert!(files.guard(false).is_err());
+        drop(next);
+        assert!(files.guard(false).is_ok());
     }
 
     #[test]

@@ -116,7 +116,7 @@ pub fn prepare_with(root: &Path, seed: u32, adverse: bool, strategy: &str,
     let (manifest, _) = freeze(seed, adverse, strategy, &nonce, &controls.channel)?;
     let pin = digest(&manifest);
     workspace::create(root)?;
-    let _guard = journal::lock(root)?;
+    let _guard = journal::scoped_lock(root)?;
     workspace::create(&root.join("private"))?;
     open_journals(root, &manifest, &pin, true)?;
     journal::atomic_write(&root.join("manifest.json"), &manifest)?;
@@ -151,7 +151,7 @@ fn check_allocations(parent: &Path, jobs: &[V], slots: &[Journal]) -> Result<()>
 /// Run once, continue after interruption, or check a committed publication.
 /// Verify and sealed resume share the same receipt-only reconstruction.
 pub fn execute(root: &Path, pin: &str, mode: Mode, controls: &Controls<'_>) -> Result<V> {
-    let _guard = journal::lock(root)?;
+    let _guard = journal::scoped_lock(root)?;
     let stored = journal::read(&root.join("manifest.json"))?;
     if digest(&stored) != pin { return Err("manifest pin mismatch".into()); }
     let seed = stored["seed"].as_u64().and_then(|v| u32::try_from(v).ok()).ok_or("bad seed")?;
