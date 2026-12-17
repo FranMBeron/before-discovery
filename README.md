@@ -8,6 +8,16 @@ and resume from verified evidence. Astronomy is our first application.
 and benchmark are deferred to a separate server campaign. A preliminary archive
 access check produced no detection measurement and counts toward no arm.
 
+## Desktop app
+
+Local preview · [macOS](apps/desktop/DOWNLOADS.md#macos) ·
+[Linux](apps/desktop/DOWNLOADS.md#linux) ·
+[Windows](apps/desktop/DOWNLOADS.md#windows)
+
+These links lead to native build instructions. Public downloads are pending.
+[Paper review](apps/desktop/PAPERS.md) prepares local worksheets for AAS
+Journals, Astronomy & Astrophysics, OpenReview and arXiv. Submission is manual.
+
 ## What we are building
 
 | Condition | Configuration |
