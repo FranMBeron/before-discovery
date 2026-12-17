@@ -1,0 +1,17 @@
+{
+  "productName": "Before Discovery",
+  "identifier": "org.before-discovery.studio",
+  "build": { "frontendDist": "../dist", "beforeBuildCommand": "npm run build" },
+  "app": {
+    "windows": [{
+      "label":"main","create":false,"title":"Before Discovery · Simulation",
+      "width":1400,"height":890,"minWidth":800,"minHeight":620,
+      "center":true, "dragDropEnabled":false, "backgroundColor":"#101216"
+    }],
+    "security": {
+      "csp":"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'",
+      "capabilities":[{"identifier":"workspace","windows":["main"],"permissions":["allow-load-workspace","allow-save-workspace"]}]
+    }
+  },
+  "bundle": { "active":false, "icon":["icons/icon.png"] }
+}
