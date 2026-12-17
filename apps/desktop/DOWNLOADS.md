@@ -83,13 +83,15 @@ locking, restart, export, and platform signing on a disposable Windows host.
 
 ### GitHub About
 
-An open-source Agentic Research Environment (ARE) for astronomy. Put your tokens to work. Help humanity understand the universe.
+The First ARE for Astronomy · An open-source Agentic Research Environment. Put your tokens to work. Help humanity understand the universe.
 
 ### Release introduction
 
-**Before Discovery · An Agentic Research Environment (ARE) for astronomy**
+**Before Discovery · The First ARE for Astronomy**
 
 *Put your tokens to work. Help humanity understand the universe.*
+
+Before Discovery is an open-source Agentic Research Environment (ARE).
 
 ### Package checks
 

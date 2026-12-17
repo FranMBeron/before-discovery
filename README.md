@@ -1,11 +1,11 @@
 # Before Discovery
 
-**An open-source Agentic Research Environment (ARE) for astronomy.**
+**The First ARE for Astronomy**
 
 *Put your tokens to work. Help humanity understand the universe.*
 
-Before Discovery helps researchers follow how an AI agent investigates a
-question. In the desktop preview, trace a hypothesis back to its evidence
+Before Discovery is an open-source Agentic Research Environment (ARE).
+In the desktop preview, trace a hypothesis back to its evidence
 and inspect the token cost of each step in a simulated investigation.
 The research harness tracks budgets and saves checkpoints so an agent can
 resume an interrupted experiment.
