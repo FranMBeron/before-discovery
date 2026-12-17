@@ -1,5 +1,43 @@
 # Desktop engineering record · 17 December 2026
 
+## 14:34 ART · Desktop 0.2.0 read-only lookup
+
+The desktop changes are local to harness-abc. `9246ead` adds a native typed
+HTTPS client. `62595c2` adds the lookup panel, per-request confirmation and
+offline integration tests. See [Papers](PAPERS.md) for supported fields and
+limits. No OpenReview credentials, live queries, research, uploads, publication
+or update feed were used. The desktop app receives no automatic updates.
+
+### Reproduction
+
+1. At the repository root run both Python unittest suites. The baseline and
+   final results were 528 tests (43 skipped with system Python, all 528 passing in the virtual environment). The preview listed 18 assignments and a fresh
+   temporary demo matched replay. The branch diff passed whitespace checks.
+2. Under `apps/desktop` run `make native`, `npm test` and `make browser`.
+   21 Rust and 60 Node tests passed. All 14 isolated browser workflow groups
+   passed. Test cases cover malformed requests, host and credential isolation,
+   rate limiting after failure, oversized and mismatched replies, XML handling,
+   editing after confirmation, denied access and invitation transfer.
+3. Run `cargo test --release --locked --offline` and build with
+   `cargo build --release --locked --offline --features smoke`. Launch the
+   disposable smoke binary. All 21 release tests and both native WKWebView
+   smoke profiles passed. Each smoke build uses a compiled-in fake transport.
+4. Run `python3 -B release_test.py -v`, `python3 -B release.py build` and
+   `python3 -B release.py sources`. All four packaging tests passed.
+   A clean source extraction passed npm ci offline, TypeScript, Vite, 60
+   Node tests, packaging tests, Cargo metadata and discovery-display check.
+   New TLS dependencies were cached from crates.io for the app only.
+
+| Local package | SHA-256 |
+| --- | --- |
+| macOS ARM64 | `0a765495b63b2a26cd8fd749d4f978b431a2d5d4648f7b2b1293750c26b02f89` |
+| Source kit at 62595c2 | `9785603e91155d89d93880a77502e1876b73b09880f7c4025c30eb49e121dc21` |
+
+Installed and launched the verified release in the user's Applications folder.
+The signature is ad hoc. Public signing, notarization and native Linux and
+Windows verification remain pending. Service behavior with real accounts and
+data remains unverified. Empty results only describe what the account can see.
+
 ## 13:52 ART · Paper review and local downloads
 
 - `9fe55f5` isolates the display modules from the POSIX runner. Windows
