@@ -9,7 +9,7 @@
       "center":true, "dragDropEnabled":false, "backgroundColor":"#101216"
     }],
     "security": {
-      "csp":"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'",
+      "csp":"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src ipc:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'",
       "capabilities":[{"identifier":"workspace","windows":["main"],"permissions":["allow-load-workspace","allow-save-workspace"]}]
     }
   },

@@ -59,7 +59,11 @@ impl Snapshot {
             return Err("Invalid workspace revision.".into());
         }
         for note in &self.notes {
-            if note.len() > MAX_NOTE || note.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\t')) {
+            if note.len() > MAX_NOTE
+                || note
+                    .chars()
+                    .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
+            {
                 return Err("Notes must be plain text up to 32,768 UTF-8 bytes each.".into());
             }
         }
@@ -71,7 +75,9 @@ impl Snapshot {
             if !(1..=32).contains(&label.len())
                 || !label[0].is_ascii_alphanumeric()
                 || label.ends_with(b" ")
-                || !label.iter().all(|b| b.is_ascii_alphanumeric() || matches!(b, b' ' | b'-'))
+                || !label
+                    .iter()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b' ' | b'-'))
             {
                 return Err("Invalid profile label.".into());
             }
@@ -103,10 +109,16 @@ impl Snapshot {
 
     fn decode(text: &str) -> Result<Self, String> {
         fn string(value: &Value) -> Result<String, String> {
-            value.as_str().map(str::to_owned).ok_or_else(|| CORRUPT.into())
+            value
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| CORRUPT.into())
         }
         fn number(value: &Value) -> Result<u32, String> {
-            value.as_u64().and_then(|n| n.try_into().ok()).ok_or_else(|| CORRUPT.into())
+            value
+                .as_u64()
+                .and_then(|n| n.try_into().ok())
+                .ok_or_else(|| CORRUPT.into())
         }
 
         let envelope = parse(text).map_err(|_| CORRUPT)?;
@@ -141,7 +153,11 @@ fn lock(root: &Path) -> Result<File, String> {
     if !root.is_absolute() {
         return Err(UNSAFE.into());
     }
-    DirBuilder::new().recursive(true).mode(0o700).create(root).map_err(|_| UNAVAILABLE)?;
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(root)
+        .map_err(|_| UNAVAILABLE)?;
     let meta = fs::symlink_metadata(root).map_err(|_| UNAVAILABLE)?;
     if !meta.is_dir() {
         return Err(UNSAFE.into());
@@ -174,7 +190,10 @@ fn read_locked(root: &Path) -> Result<Snapshot, String> {
         return Err(UNSAFE.into());
     }
     let mut text = String::new();
-    let len = file.take(MAX_FILE + 1).read_to_string(&mut text).map_err(|_| CORRUPT)?;
+    let len = file
+        .take(MAX_FILE + 1)
+        .read_to_string(&mut text)
+        .map_err(|_| CORRUPT)?;
     if len as u64 != meta.len() {
         return Err(CORRUPT.into());
     }
@@ -217,7 +236,8 @@ pub fn save(
         .and_then(|_| file.sync_all())
         .and_then(|_| fs::rename(pending, root.join(STATE)))
         .map_err(|_| UNAVAILABLE)?;
-    dir.sync_all().map_err(|_| "Save durability uncertain. Reload before saving.")?;
+    dir.sync_all()
+        .map_err(|_| "Save durability uncertain. Reload before saving.")?;
     Ok(next)
 }
 
@@ -234,11 +254,13 @@ mod tests {
         fn new() -> Self {
             static NEXT: AtomicUsize = AtomicUsize::new(0);
             let id = NEXT.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!("bd-store-{}-{id}", std::process::id()));
+            let path =
+                std::env::temp_dir().join(format!("bd-store-{}-{id}", std::process::id()));
             DirBuilder::new().mode(0o700).create(&path).unwrap();
             Self(path)
         }
     }
+
     impl Drop for Temp {
         fn drop(&mut self) {
             fs::remove_dir_all(&self.0).unwrap();
@@ -246,7 +268,12 @@ mod tests {
     }
 
     fn persist(root: &Path, snapshot: &Snapshot) -> Result<Snapshot, String> {
-        save(root, snapshot.revision, snapshot.notes.clone(), snapshot.profiles.clone())
+        save(
+            root,
+            snapshot.revision,
+            snapshot.notes.clone(),
+            snapshot.profiles.clone(),
+        )
     }
 
     #[test]
@@ -300,7 +327,10 @@ mod tests {
         original.profiles[0].cores = 1;
         original.profiles[0].memory = 1;
         let saved = persist(&root.0, &original).unwrap();
-        for label in ["", " space", "space ", "-bad", "x@y", "ip.addr", "/path", "x:y", "a\nb", "é", &"a".repeat(33)] {
+        for label in [
+            "", " space", "space ", "-bad", "x@y", "ip.addr", "/path", "x:y",
+            "a\nb", "é", &"a".repeat(33),
+        ] {
             let mut invalid = saved.clone();
             invalid.profiles[0].label = label.into();
             assert!(persist(&root.0, &invalid).is_err());
@@ -337,6 +367,28 @@ mod tests {
     }
 
     #[test]
+    fn simultaneous_writers_can_commit_only_one_copy_of_a_revision() {
+        let temp = Temp::new();
+        let root = &temp.0;
+        let ready = std::sync::Barrier::new(2);
+        let write = |label: &str| {
+            let mut draft = Snapshot::default();
+            draft.notes[0] = label.to_string();
+            ready.wait();
+            persist(root, &draft)
+        };
+        let results = std::thread::scope(|scope| {
+            let first = scope.spawn(|| write("alpha"));
+            let second = scope.spawn(|| write("beta"));
+            [first.join().unwrap(), second.join().unwrap()]
+        });
+        let committed: Vec<_> = results.into_iter().flatten().collect();
+        assert_eq!(committed.len(), 1);
+        assert_eq!(committed[0].revision, 1);
+        assert_eq!(load(root).unwrap(), committed[0]);
+    }
+
+    #[test]
     fn interrupted_write_is_never_promoted_and_next_save_can_recover() {
         let root = Temp::new();
         let pending = root.0.join(PENDING);
@@ -366,7 +418,9 @@ mod tests {
             encoded.as_bytes()[..encoded.len() - 1].to_vec(),
             encoded.replace("Local Mac", "Local Lab").into_bytes(),
             encoded.replace("\"version\":1", "\"version\":2").into_bytes(),
-            encoded.replace("\"sha256\":", "\"other\":true,\"sha256\":").into_bytes(),
+            encoded
+                .replace("\"sha256\":", "\"other\":true,\"sha256\":")
+                .into_bytes(),
         ] {
             fs::write(&path, &bytes).unwrap();
             assert_eq!(load(&root.0).unwrap_err(), CORRUPT);
@@ -396,7 +450,10 @@ mod tests {
     fn revision_never_wraps_or_loses_precision_in_javascript() {
         let root = Temp::new();
         let path = root.0.join(STATE);
-        let mut state = Snapshot { revision: MAX_REVISION - 1, ..Default::default() };
+        let mut state = Snapshot {
+            revision: MAX_REVISION - 1,
+            ..Default::default()
+        };
         fs::write(path, state.encode()).unwrap();
         let saved = persist(&root.0, &state).unwrap();
         assert_eq!(saved.revision, MAX_REVISION);
