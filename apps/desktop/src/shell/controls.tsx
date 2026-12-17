@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Search, type LucideIcon } from 'lucide-react'
 import { clamp } from './state'
 
@@ -39,11 +39,16 @@ export function Palette({ commands, close }: { commands: Command[], close: () =>
   const [query, search] = useState('')
   const [index, setIndex] = useState(0)
   const items = commands.filter(c => c.label.toLowerCase().includes(query.toLowerCase().trim()))
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const opener = document.activeElement
     const dialog = modal.current!
     dialog.showModal()
     dialog.querySelector('input')?.focus()
-    return () => dialog.close()
+    // Restore keyboard position before React removes the modal on Escape or backdrop click.
+    return () => {
+      dialog.close()
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll:true })
+    }
   }, [])
   useEffect(() => {
     modal.current?.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest'})
@@ -63,8 +68,11 @@ export function Palette({ commands, close }: { commands: Command[], close: () =>
           onChange={e => { search(e.target.value); setIndex(0) }}
           onKeyDown={e => {
             if (!items.length || e.nativeEvent.isComposing) return
-            if (e.key === 'Enter') choose(items[index])
-            else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            if (e.key === 'Enter') {
+              // A restored opener button must not also receive this Enter.
+              e.preventDefault()
+              choose(items[index])
+            } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault()
               setIndex((index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length)
             }
