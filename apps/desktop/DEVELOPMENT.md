@@ -8,6 +8,91 @@ Integrator owns shell, IPC, wiring, Git and regression. Peers own store,
 files, assistant, graph, viewer, agents and compute respectively.
 No scientific runs or performance claims. Only invented local fixtures.
 
+## Verified desktop build · 8/8 offline gates PASS
+
+Code revision `bf26e52453144e2a77078227d2a3e1938a28a56e`. Only the
+engineering record changed afterward. Verification finished early at 12:26:54 ART. All changes from the base are inside
+`apps/desktop`. No frozen Python or Rust source, root lock or server changed.
+The seven peers finished independent reviews and exited. The integrator
+completed the cross-panel changes in 693cea2 and focus fix in bf26e52.
+No gates remain PARTIAL or BLOCKED for this local simulation.
+
+| Gate | Owner / independent review | Evidence on the integrated build |
+|---|---|---|
+| 1 · PASS | Lead / all peers checked their own panels, lead integrated | React 19, strict TypeScript, Tauri 2.13.1. Embedded arm64 .app. Keyboard focus returns on Escape. Enter executes a command once. Verified pointer and keyboard resizing and compact layout. |
+| 2 · PASS | Store / Compute, Store reviewed lead IPC | 10 persistence tests plus 3 IPC, CSP and frozen contract tests in both Rust profiles. WKWebView persisted a note and VPS cores, rejected stale, malformed and extra fields, reloaded the UI and checked rendered pixels. |
+| 3 · PASS | Files / Viewer | 6 unit tests plus browser coverage for two dirty files, UTF-8 limits, citations, save and restart. A stale write retained the editor draft and the newer disk version. |
+| 4 · PASS | Assistant / Files | 11 unit tests. Scripted lookups, cancellation, fault, retry, named aperture comparison and timeline navigation exercised in Chromium. |
+| 5 · PASS | Graph / Agents | 6 unit tests. Shared aperture measurements, two scripted predictions, origins, contradictory evidence and viewer round trip. Native graph selection reached a notebook draft. |
+| 6 · PASS | Viewer / Assistant | 7 unit tests. 640 × 400 generated pixels, palette, overlays, zoom, high-zoom focus recovery, empty state, profile and measured apertures. |
+| 7 · PASS | Agents / Graph | 8 unit tests. A raw access, same B/C stack, C-only planning. Equal ceilings read from the frozen Rust library. Missing usage leaves totals unknown and the hold intact. No scores. |
+| 8 · PASS | Compute / Store | 8 unit tests. Three ordered slots. Invalid metadata blocked, simulated shortfall corrected and saved, profile reselected from timeline. No endpoints or credentials. |
+
+### Build evidence
+
+- `make verify` passed at 12:21:39. The 51 Node tests include 5 shell
+  tests in addition to the panel counts. All nine Chromium workflow groups
+  passed. Reviewed 1400 × 890 and 800 × 620 captures in the ignored
+  `.smoke/` directory. The script regenerates them. An added keyboard test
+  exposed lost focus and an Enter event reopening the palette. Both were
+  corrected and retested. The stale-write test now explicitly selects the
+  file it edits after switching panels.
+- `cargo test --offline --locked --release` passed 13/13, matching debug.
+  Both native smoke builds passed with a visible window, including the
+  optimized build at 12:22:03. The smoke checked that capture alone does
+  not commit a new note. For the optimized smoke, use the toolchain and
+  cache below. Set `DYLD_FALLBACK_LIBRARY_PATH` for each release Cargo
+  command as in the Makefile. Run
+  `cargo build --offline --locked --release --features smoke` and
+  `target/release/before-discovery`, then `make app` to restore production.
+- `make app` completed at 12:22:31. The Tauri bundler skipped remote
+  signing and binary patching by design. Local ad hoc signing followed.
+  `codesign --verify --deep --strict` passed on the 10.85 MiB app.
+  At 12:22:59 the unmodified packaged executable also opened with HOME,
+  CFFIXED_USER_HOME and TMPDIR set to a fresh temporary directory. Its
+  first IPC read created the private workspace directory with no automatic
+  save. The check stopped only that child. Executable SHA-256
+  `f44207cfb589f6c8ed528dffaf795412dbd33cee9c44b8c0d5b0defd69f3bf34`.
+- Toolchain on this Mac was rustc 1.100.1, Node 22.15.0 and npm 10.9.2.
+  The only registry sources were official npm and crates.io. The added
+  npm Tauri CLI and native Mac package are local development dependencies.
+
+### Final regression at the code revision
+
+From the repository root, with `PIP_NO_INDEX=1` and
+`PYTHONDONTWRITEBYTECODE=1`, the two suites ran serially from 12:22:38
+through 12:26:54. System Python passed 528 discovered with 43 optional
+skips in 119.041 s. The venv passed 528/528 in 135.989 s. This was the
+second successful serial pair. A fresh preview returned mode
+`offline-preview` and 18 assignments. The fresh demo replay matched.
+
+```sh
+python3 -m unittest -v
+.venv/bin/python -m unittest -v
+tmp=$(mktemp -d)
+python3 -m benchmark > "$tmp/plan.json"
+.venv/bin/python bd.py demo --report "$tmp/fixture.json"
+.venv/bin/python bd.py replay --report "$tmp/fixture.json"
+git diff --check 096e9413 HEAD
+```
+
+### Scope, risks and next steps
+
+Saved notes and numeric profile metadata live in a fixed workspace file
+in the app data directory. Only the two application IPC commands are granted.
+A checksum detects corruption. Advisory locking protects cooperating writers.
+The parent directory is trusted and restoring an older intact file cannot
+be detected. Keep a copy of a draft before reopening a conflicted workspace.
+Drafts, chat, selections, pane widths and timeline are session-only. Save
+before closing. The assistant retains up to 24 turns and the event list up
+to 100 entries. No text is executed. Use invented content only.
+
+This is a locally signed build for this Mac. Distribution signing,
+notarization, testing on other devices and real infrastructure are outside
+the sprint. A useful future offline increment would be a conflict comparison
+view for two simultaneous editors. There is no research launcher, provider
+connection, remote compute client, scientific inference or benchmark result.
+
 ## 11:59 ART · bootstrap
 
 Gates 1–8 PARTIAL, under construction. Both Python baselines queued before
