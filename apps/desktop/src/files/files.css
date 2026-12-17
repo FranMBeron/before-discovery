@@ -1,0 +1,354 @@
+.bd-tree,
+.bd-notes {
+  min-width: 0;
+  min-height: 0;
+  color: var(--text);
+}
+
+:is(.bd-tree, .bd-notes) button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: var(--muted);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+:is(.bd-tree, .bd-notes) button:not(:disabled):hover,
+.bd-tree summary:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+:is(.bd-tree, .bd-notes) :is(button, summary):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.bd-note-dot {
+  border-radius: 50%;
+  width: 6px;
+  height: 6px;
+  background: var(--amber);
+  flex-shrink: 0;
+}
+
+.bd-tree {
+  flex: none;
+  font-size: 12px;
+  user-select: none;
+}
+
+.bd-tree-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 18px;
+  padding: 0 10px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 1.45px;
+  font-weight: 600;
+  font-size: 10px;
+}
+
+.bd-tree-label span {
+  color: var(--amber);
+  text-transform: none;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: normal;
+}
+
+.bd-tree details {
+  margin-top: 5px;
+}
+
+.bd-tree summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding-left: 5px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-weight: 550;
+  list-style: none;
+}
+
+.bd-tree summary::-webkit-details-marker {
+  display: none;
+}
+
+.bd-tree summary svg:first-child {
+  color: var(--muted);
+}
+
+.bd-tree details[open] summary svg:first-child {
+  transform: rotate(90deg);
+}
+
+.bd-tree-branch {
+  padding-left: 5px;
+  margin-left: 12px;
+  border-left: 1px solid var(--line);
+}
+
+.bd-tree-branch button {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 29px;
+  padding: 0 6px;
+}
+
+.bd-tree-branch button[aria-current="true"] {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.bd-tree-branch button[aria-pressed="true"] span {
+  color: var(--accent);
+}
+
+.bd-tree-branch button[aria-pressed] span {
+  font: 11px var(--mono);
+  min-width: 15px;
+}
+
+.bd-tree-branch .bd-note-dot {
+  margin-left: auto;
+}
+
+.bd-notes {
+  container-type: inline-size;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  height: 100%;
+  background: var(--bg);
+}
+
+.bd-notes [role="tablist"] {
+  display: flex;
+  flex: none;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  background: var(--panel);
+}
+
+.bd-notes [role="tab"] {
+  flex: none;
+  min-height: 39px;
+  padding: 0 16px;
+  border: none;
+  border-right: 1px solid var(--line);
+  border-radius: 0;
+  font-size: 12px;
+}
+
+.bd-notes [role="tab"][aria-selected="true"] {
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: inset 0 2px var(--accent);
+}
+
+.bd-notes-main {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 900px;
+  margin: 0 auto;
+  padding: clamp(16px, 4cqi, 32px);
+  overflow: auto;
+}
+
+.bd-notes-head,
+.bd-notes-tools,
+.bd-notes-tools > span,
+.bd-notes-status {
+  display: flex;
+  align-items: center;
+}
+
+.bd-notes-head {
+  justify-content: space-between;
+  padding-bottom: 18px;
+}
+
+.bd-notes-head small {
+  font: 11px var(--mono);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+
+.bd-notes-head h2 {
+  margin: 5px 0 0;
+  font-size: 20px;
+  font-weight: 550;
+  letter-spacing: -.025em;
+}
+
+.bd-notes-main button {
+  min-height: 32px;
+  padding: 0 10px;
+  border-color: var(--line);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.bd-notes-head .bd-notes-save:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.bd-notes-head .bd-notes-save:not(:disabled):hover {
+  background: color-mix(in srgb, var(--accent), var(--text) 30%);
+  color: var(--bg);
+}
+
+.bd-notes-head .bd-notes-save:focus-visible {
+  outline-offset: 2px;
+}
+
+.bd-notes-head .bd-notes-save:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.bd-notes-save kbd {
+  margin-left: 4px;
+  background: none;
+  border: none;
+  color: inherit;
+  font: 11px var(--mono);
+}
+
+.bd-notes-sheet {
+  display: flex;
+  flex: 1;
+  min-height: 184px;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.bd-notes-sheet:focus-within {
+  border-color: var(--accent);
+}
+
+.bd-notes-sheet [role="tabpanel"]:not([hidden]) {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.bd-notes-sheet textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  resize: none;
+  padding: 16px;
+  background: transparent;
+  color: var(--text);
+  font: 13px/1.75 var(--mono);
+  tab-size: 2;
+  caret-color: var(--accent);
+  outline: none;
+  border: none;
+}
+
+.bd-notes-sheet textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.bd-notes-sheet .bd-notes-outline {
+  align-self: flex-start;
+  margin: 0 16px 14px;
+}
+
+.bd-notes-status {
+  gap: 14px;
+  min-height: 30px;
+  padding: 0 14px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font: 11px var(--mono);
+}
+
+.bd-notes-status span:first-child {
+  margin-right: auto;
+}
+
+.bd-notes-status [data-dirty="true"] {
+  color: var(--amber);
+}
+
+.bd-notes-warning,
+.bd-notes-status [data-limit="true"] {
+  color: var(--red);
+}
+
+.bd-notes-warning {
+  padding-top: 10px;
+  font-size: 12px;
+}
+
+.bd-notes-points {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 18px 0 10px;
+}
+
+.bd-notes-points span {
+  font: 11px var(--mono);
+  color: var(--muted);
+}
+
+.bd-notes-points button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 9%, var(--panel));
+  border-color: color-mix(in srgb, var(--accent) 58%, var(--line));
+}
+
+.bd-notes-points [aria-pressed="true"] span,
+.bd-notes-points svg {
+  color: var(--accent);
+}
+
+.bd-notes-tools,
+.bd-notes-tools > span {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bd-notes-tools > span {
+  margin-right: auto;
+  font: 11px var(--mono);
+  color: var(--muted);
+}
+
+@container (max-width: 500px) {
+  .bd-notes [role="tab"],
+  .bd-notes-main button {
+    gap: 5px;
+    padding: 0 7px;
+  }
+  .bd-notes-main {
+    padding: 14px;
+  }
+}
