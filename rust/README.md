@@ -42,12 +42,15 @@ two lost claims by terminating the controller during its interruption sequence.
 ```sh
 set -eu
 tmp=$(mktemp -d)
-export CARGO_HOME="$tmp/cargo" CARGO_NET_OFFLINE=true
+export PATH="$BIN:$PATH" CARGO_NET_OFFLINE=true
+export CARGO_HOME="$tmp/cargo" CARGO_TARGET_DIR="$tmp/target"
 export RUSTC="$BIN/rustc" RUSTDOC="$BIN/rustdoc"
 export RUSTUP_AUTO_INSTALL=0 RUSTUP_NO_UPDATE_CHECK=1
 "$BIN/cargo" test --locked --offline
 "$BIN/cargo" build --locked --offline
-cli=target/debug/bd-rust
+"$BIN/cargo" test --locked --offline --release
+"$BIN/cargo" build --locked --offline --release
+cli="$CARGO_TARGET_DIR/debug/bd-rust"
 root="$tmp/generated"
 pin=$("$cli" prepare "$root" --seed 101 --strategy survey)
 "$cli" run "$root" --pin "$pin" > "$tmp/run.json"
@@ -57,8 +60,12 @@ for i in 1 2; do
   cmp "$tmp/run.json" "$tmp/resume-$i.json"
   cmp "$tmp/run.json" "$tmp/verify-$i.json"
 done
-python3 -ISB rust/differential/compare.py
 ```
+
+Use the clean export command above for the differential. It builds its own
+debug binary inside the disposable tree. On macOS, if the toolchain's
+rust-objcopy cannot find its bundled libLLVM, prefix the release commands
+with `DYLD_FALLBACK_LIBRARY_PATH="$BIN/../lib"` for those processes only.
 
 Use plain `resume` after a crash. A claim without a trustworthy receipt stays
 pending. A recorded receipt may settle exactly once without a second dispatch.

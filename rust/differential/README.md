@@ -11,14 +11,15 @@ aggregate SHA-256 before every child import. It excludes all other content.
 ```sh
 python3 -ISB rust/differential/checks.py -v
 python3 -ISB rust/differential/compare.py --python-only
-cargo test --offline
-cargo build --offline
-python3 -ISB rust/differential/compare.py
+python3 -ISB rust/differential/export.py --toolchain "$BIN"
 ```
 
+Set `BIN` as described under [Clean local export](#clean-local-export).
+For diagnostics within a disposable checkout that already contains
+`target/debug/bd-rust`, run `python3 -ISB rust/differential/compare.py`.
 Use `--seed 101` or `--seed 202` for one seed. A complete comparison
 requires running the final command without that filter. No native binary
-means the final command exits with a blocked diagnostic. Python-only
+means direct comparison exits with a blocked diagnostic. Python-only
 success leaves equivalence blocked.
 
 ## What runs
