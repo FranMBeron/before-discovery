@@ -41,6 +41,11 @@ def checkline(path):
 
 def links(folder):
     lines = []
+    missing = [key for key in FORMATS if not all(
+        (folder / (filename(key) + ext)).is_file() for ext in ("", ".sha256")
+    )]
+    if missing:
+        raise FileNotFoundError("Missing packages or SHA-256 files for " + ", ".join(missing))
     for key in FORMATS:
         path = folder / filename(key)
         sidecar = path.with_suffix(path.suffix + ".sha256")
@@ -140,7 +145,10 @@ def main():
             APP / "src-tauri/Cargo.toml").read_text().split("[build-dependencies]")[0].splitlines():
         raise ValueError("Inconsistent application version")
     if action == "links":
-        print(links(OUT))
+        try:
+            print(links(OUT))
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
         return
     OUT.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=OUT) as tmp:

@@ -7,7 +7,7 @@ Do not run builds against a workspace containing personal research material.
 
 ## Requirements
 
-Start in `apps/desktop` with Python 3.9+, Node 22.18+ or 24, npm, stable Rust
+Start in `apps/desktop` with Python 3.9+, Node 22.15+ or 24, npm, stable Rust
 with Cargo (1.89+ for file locking) and the host tools below. Use a clean tree
 and the two tracked lockfiles. On a host with the required project dependency
 caches already populated, prepare the frontend with
@@ -80,7 +80,7 @@ Run `python3 -B release_test.py -v` for offline packaging tests.
 Collect the three independently verified native packages and their matching
 sidecars under `target/downloads/`. Run `python3 -B release.py links` to print
 future Markdown links for review. Missing or changed artifacts block output.
-Checksums detect accidental changes, not malicious replacement of both files.
+An attacker could replace both the file and its checksum.
 Verify provenance, platform signatures and clean-host smoke tests separately.
 
 Reserved destinations for a later GitHub release, currently **inactive**:

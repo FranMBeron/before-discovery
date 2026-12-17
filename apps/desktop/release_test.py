@@ -23,7 +23,7 @@ class Packages(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for key in release.FORMATS:
-                with self.assertRaises(FileNotFoundError):
+                with self.assertRaisesRegex(FileNotFoundError, key):
                     release.links(root)
                 path = root / release.filename(key)
                 path.write_bytes(b"fixture")
