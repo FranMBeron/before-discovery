@@ -7,6 +7,31 @@ windows. All eight native participants confirmed active by 20:49:46.
 Only generated software fixtures are in scope. The Python inventory at
 `0838926` and its four reference traces are read-only.
 
+## Native suites and CLI · 21:13:56 ART · e102367
+
+| Gates | Owner / reviewer | Command | Counts and elapsed time | Status and risks |
+|---|---|---|---|---|
+| 1–7 | Integrator / rotating reviewers below | `cargo build --locked --offline`, `cargo test --locked --offline` | 21:08:52–21:10:45. Build 0.067 s warm. 107/107 tests in 112.41 s | PASS after the lock fix |
+| 1–7 | Integrator / rotating reviewers below | Same two commands with `--release` | 21:10:45–21:12:39. Build 5.897 s. 107/107 tests in 108.59 s | PASS, no ignored tests |
+| 1 | Integrator / Differential | Release `bd-rust prepare` with seed 317 and partition, `run`, two `resume` and two `verify` with `--deny-dispatch` | 18 assignments. Prepare 1.282 s, run 49.988 s. Reopens 6.465, 6.043, 6.406, 6.413 s. All four `cmp` checks passed | PASS, generated inputs only |
+| 5 | Integrator / Journal | `cargo test --locked --offline --lib journal::` | 14/14 in 4.54 s. Independent descriptor and writer tests 2/2 in 0.11 s. | PASS, forced exit still relies on OS handle cleanup |
+| 8 | Differential / Observer | Clean post-integration exports | Initial 72/72 diagnostic only | Pending two complete exports |
+
+The first integrated debug suite on `3c9b6ba` failed one test at 21:07:57.
+The final checkpoint contamination check received `WouldBlock` before
+inspecting the workspace. The isolated test passed. A duplicated descriptor
+reproduced the lock lifetime failure deterministically. Commit `e102367`
+explicitly releases the shared lock at transaction end before the final
+descriptor closes. The regression verifies that a new writer remains
+exclusive after the old duplicate closes. The original process interleaving
+was not directly observed. Full reruns used default Cargo concurrency and
+unchanged acceptance assertions.
+
+Both suites ran 75 library tests, 27 additional gate tests (6, 7, 3, 1, 3, 7)
+and five external controller tests. The separate seed 317 report SHA-256
+was `d25523ab11d30da97f7d4014b96eca88321c0d0bc7a58a9a1b1d874f6da339f4`.
+Fresh sessions and host readings change this hash between preparations.
+
 ## First full differential · 21:05:52 ART
 
 | Gate | Owner / reviewer | Revision | Execution | Result and boundary |
