@@ -106,7 +106,7 @@
 .compute input:hover { border-color: var(--muted); }
 .compute input[aria-invalid=true] { border-color: var(--red); }
 .compute-numbers, .compute-tasks { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
-.compute-numbers { margin-top: 16px; }
+.compute-numbers { margin-top: 16px; gap: 16px; }
 .compute-numbers input { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .compute-actions { margin-top: 16px; gap: 8px; flex-wrap: wrap; }
 .compute-actions button { font-size: 12px; font-weight: 500; }

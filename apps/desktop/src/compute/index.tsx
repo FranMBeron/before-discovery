@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import {
   ArrowUpRight, Check, Cpu, Layers3, MemoryStick, Monitor,
   Network, Play, RotateCcw, Save, Scan, Server, ShieldCheck, TriangleAlert,
@@ -30,12 +30,17 @@ function Manager({ profiles, save, open }: Props) {
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [task, setTask] = useState<Workload>('stack')
   const [checked, setChecked] = useState(false)
+  const result = useRef<HTMLDivElement>(null)
   const prefix = useId()
   const saved = profiles.find(row => row.kind === active)!
   const draft = drafts[active] ?? draftOf(saved)
   const { profile, errors } = parseDraft(active, draft)
   const saving = status === 'saving'
   const dirty = Boolean(drafts[active])
+
+  useEffect(() => {
+    if (checked) result.current?.scrollIntoView({ block: 'nearest' })
+  }, [checked])
 
   function edit(next: Draft) {
     const original = draftOf(saved)
@@ -155,7 +160,7 @@ function Manager({ profiles, save, open }: Props) {
               Open viewer<ArrowUpRight size={14} />
             </button>
           </div>
-          <div role="status" aria-atomic="true">
+          <div role="status" aria-atomic="true" ref={result}>
             {checked && profile && <Capacity profile={profile} task={task} />}
           </div>
         </section>
