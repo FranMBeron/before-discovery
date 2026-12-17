@@ -1,4 +1,4 @@
-export type View = 'viewer'|'graph'|'files'|'agents'|'compute'
+export type View = 'viewer'|'graph'|'files'|'agents'|'compute'|'papers'
 export type PointId = 'E1'|'E2'|'E3'
 export const points = [
  {id:'E1', label:'Candidate', x:318,y:196},

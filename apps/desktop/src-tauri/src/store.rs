@@ -238,6 +238,38 @@ fn read_locked(root: &Path) -> Result<Snapshot, String> {
     Snapshot::decode(&text)
 }
 
+/// Only create a fresh, complete JSON worksheet inside the workspace.
+pub fn export_review(root: &Path, text: &str) -> Result<String, String> {
+    const INVALID: &str = "Invalid review draft.";
+    if text.len() > 192 * 1024 { return Err(INVALID.into()); }
+    let doc: serde_json::Value = serde_json::from_str(text).map_err(|_| INVALID)?;
+    let id = doc["venue"].as_str().ok_or(INVALID)?;
+    if !matches!(id, "aas" | "aa" | "openreview" | "arxiv")
+        || doc["schema"] != "bd.review.v1" || doc["status"] != "local-draft"
+        || !doc["metadata"].is_object()
+        || doc["manuscript"].as_str().is_none_or(|s| s.trim().is_empty())
+    {
+        return Err(INVALID.into());
+    }
+    let _guard = lock(root)?;
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| UNAVAILABLE)?.as_nanos();
+    let name = format!("review-{id}-{stamp}");
+    let output = root.join(format!("{name}.json"));
+    let pending = root.join(format!(".{name}.pending"));
+    let mut options = OpenOptions::new();
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options.write(true).create_new(true).open(&pending).map_err(|_| UNAVAILABLE)?;
+    let written = file.write_all(text.as_bytes()).and_then(|_| file.sync_all());
+    drop(file);
+    // Creating a link fails on collision instead of replacing a previous export.
+    let result = written.and_then(|_| fs::hard_link(&pending, &output));
+    let _ = fs::remove_file(&pending);
+    result.map_err(|_| UNAVAILABLE)?;
+    Ok(output.display().to_string())
+}
+
 pub fn load(root: &Path) -> Result<Snapshot, String> {
     let _lock = lock(root)?;
     read_locked(root)
@@ -309,6 +341,25 @@ mod tests {
         fn drop(&mut self) {
             fs::remove_dir_all(&self.0).unwrap();
         }
+    }
+
+    #[test]
+    fn exports_private_reviews_without_modifying_workspace() {
+        let temp = Temp::new();
+        let root = temp.0.join("workspace");
+        let data = r#"{"schema":"bd.review.v1","venue":"aa","status":"local-draft","metadata":{},"manuscript":"Example"}"#;
+        for bad in ["{}".into(), data.replace("aa", "../other"), data.replace("local-draft", "sent"),
+                    data.replace("Example", &"x".repeat(192 * 1024))] {
+            assert!(export_review(&root, &bad).is_err());
+        }
+        assert!(!root.exists());
+        let first = PathBuf::from(export_review(&root, data).unwrap());
+        assert_eq!(first.parent(), Some(root.as_path()));
+        assert_eq!(first.extension().unwrap(), "json");
+        assert_eq!(fs::read_to_string(&first).unwrap(), data);
+        assert_eq!(load(&root).unwrap(), Snapshot::default());
+        #[cfg(unix)]
+        assert_eq!(fs::metadata(first).unwrap().mode() & 0o077, 0);
     }
 
     fn persist(root: &Path, snapshot: &Snapshot) -> Result<Snapshot, String> {

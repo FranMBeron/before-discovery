@@ -4,6 +4,16 @@ import { validate, type Workspace } from './state'
 
 const browser = import.meta.env.MODE === 'browser'
 
+export async function exportReview(text: string): Promise<string> {
+  if (!browser) return invoke<string>('export_review', {text})
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([text], {type:'application/json'}))
+  link.download = 'review.json'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+  return link.download
+}
+
 export async function load(): Promise<Workspace> {
   if (browser) return (await import('./browser')).load()
   const data = await invoke<Workspace>('load_workspace')
@@ -26,6 +36,10 @@ export async function smoke(snapshot: Snapshot) {
       profiles: snapshot.profiles.map(p => p.kind === 'vps' ? {...p, cores:9} : p),
     }
     await save(first)
+    const worksheet = await exportReview(JSON.stringify({
+      schema:'bd.review.v1', venue:'aas', status:'local-draft', metadata:{}, manuscript:'Fixture'
+    }))
+    if (!worksheet.endsWith('.json')) throw new Error('Missing export')
     const invalid = [
       first, // stale revision
       { ...first, revision:1, notes:['\0','',''] },

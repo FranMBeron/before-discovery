@@ -76,6 +76,11 @@ fn save_workspace(root: State<'_, Root>, snapshot: Snapshot) -> Result<Snapshot,
     store::save(&root.0, snapshot.revision, snapshot.notes, profiles)?.try_into()
 }
 
+#[tauri::command]
+fn export_review(root: State<'_, Root>, text: String) -> Result<String, String> {
+    store::export_review(&root.0, &text)
+}
+
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
@@ -111,7 +116,7 @@ fn main() {
             window.build()?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![load_workspace, save_workspace])
+        .invoke_handler(tauri::generate_handler![load_workspace, save_workspace, export_review])
         .run(tauri::generate_context!())
         .expect("Unable to open the local workspace");
 }
@@ -159,7 +164,7 @@ mod tests {
         assert_eq!(app["windows"][0]["dragDropEnabled"], false);
         assert_eq!(app["security"]["capabilities"], serde_json::json!([{
             "identifier":"workspace", "windows":["main"],
-            "permissions":["allow-load-workspace","allow-save-workspace"]
+            "permissions":["allow-load-workspace","allow-save-workspace","allow-export-review"]
         }]));
         let policy = app["security"]["csp"].as_str().unwrap();
         for directive in ["default-src 'none'", "script-src 'self'", "connect-src ipc:",

@@ -4,7 +4,7 @@ import { readout } from '../viewer/field.ts'
 export const promptLimit = 800
 export const historyLimit = 24
 export const views: Record<View, string> = {
-  viewer: 'Viewer', graph: 'Graph', files: 'Notebook', agents: 'Agents', compute: 'Compute'
+  viewer: 'Viewer', graph: 'Graph', files: 'Notebook', agents: 'Agents', compute: 'Compute', papers: 'Papers'
 }
 
 type Citation = { point: PointId, view: View, label: string }

@@ -1,0 +1,25 @@
+.papers { container-type:inline-size; overflow:auto; padding:22px clamp(16px,2vw,32px); flex:1 }
+.papers fieldset { border:0; padding:0; margin:18px 0; min-width:0; display:grid; grid-template-columns:minmax(0,1fr); gap:12px }
+.paper-head,.paper-head span,.paper-tools,.paper-guide li,.papers button { display:flex; align-items:center; gap:8px }
+.paper-head h2 { margin:0; font-size:18px; letter-spacing:-.4px }
+.paper-head span { margin-left:auto; font-size:12px }
+.papers p,.paper-tools span,.paper-guide { color:var(--muted); margin:4px 0; font-size:12px }
+.paper-head span,.paper-head svg,.paper-guide strong,.paper-guide svg,.papers button,.papers summary { color:var(--accent) }
+.paper-fields { display:grid; grid-template-columns:1fr 1.3fr; gap:12px }
+@container (width < 510px) { .paper-fields { grid-template-columns:1fr } }
+.papers label { display:grid; gap:5px; font-weight:500; min-width:0 }
+.papers input,.papers textarea,.papers select { background:var(--bg); border:1px solid var(--line); border-radius:5px; width:100%; padding:8px; min-width:0; font-weight:400 }
+.papers textarea { resize:vertical }
+.paper-guide { padding:12px 14px; background:var(--panel); border-left:2px solid var(--accent); margin:0 }
+.paper-guide input { padding:4px 0; background:none; border:0; color:var(--text); font:12px var(--mono) }
+.paper-guide ul { padding:0; margin:6px 0 0 }
+.paper-guide li { margin-top:3px }
+.paper-tools { justify-content:space-between }
+.papers button:disabled { opacity:.45 }
+.papers button.paper-export { padding:8px 14px; border-radius:5px; color:#102320; background:var(--accent); font-weight:600 }
+.papers button.paper-export:hover:enabled { background:#a1ede2; color:#102320 }
+.papers label.paper-confirm { display:flex; align-items:center; font-weight:400; gap:8px }
+.paper-confirm input { width:auto; accent-color:var(--accent); margin:0 }
+.papers pre,.papers output { white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.6 var(--mono); user-select:text; -webkit-user-select:text }
+.papers pre { max-height:230px; overflow:auto; background:var(--panel); padding:12px }
+.papers summary { cursor:pointer }

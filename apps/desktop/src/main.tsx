@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import {
   Aperture, ChevronRight, CircleCheck, Columns3, Crosshair, FileText, FlaskConical,
   HardDrive, MessageSquareText, Network, PanelLeft, PanelRight, Save, Search,
-  Server, UsersRound, X, NotebookPen,
+  Server, UsersRound, X, NotebookPen, BookOpenText,
 } from 'lucide-react'
 import './shell/shell.css'
 import Opening from './shell/Opening'
@@ -20,12 +20,15 @@ import Graph from './graph'
 import Agents from './agents'
 import Compute from './compute'
 
+import Papers from './papers'
+
 const views = [
   { id:'viewer', label:'Field viewer', icon:Aperture },
   { id:'graph', label:'Evidence graph', icon:Network },
   { id:'files', label:'Notebook', icon:FileText },
   { id:'agents', label:'Agents & costs', icon:UsersRound },
   { id:'compute', label:'Compute', icon:Server },
+  { id:'papers', label:'Papers', icon:BookOpenText },
 ] as const
 
 function Studio({ snapshot, limits, smoke: testing }: Workspace) {
@@ -175,7 +178,7 @@ function Studio({ snapshot, limits, smoke: testing }: Workspace) {
         if (view === 'files') void saveFile().catch(() => {})
         if (view === 'compute') document.querySelector<HTMLFormElement>('#compute-form')?.requestSubmit()
       }
-      else if (/^[1-5]$/.test(k)) open(views[Number(k)-1].id)
+      else if (/^[1-6]$/.test(k)) open(views[Number(k)-1].id)
       else return
       e.preventDefault()
     }
@@ -226,6 +229,7 @@ function Studio({ snapshot, limits, smoke: testing }: Workspace) {
           inspect={(next,text) => { setArm(next); record(text, point, 'agents', next) }}/></div>
         <div className="instrument" hidden={view!=='compute'}><Compute {...link} active={profile} setActive={setProfile} reportDirty={setProfileCount} record={text => record(text, point, 'compute')} profiles={saved.profiles}
           save={profiles => commit({ ...saved, profiles }, 'Saved compute profiles', 'compute')}/></div>
+        <div className="instrument" hidden={view!=='papers'}><Papers notebook={notes[1]}/></div>
       </main>
       <aside aria-label="Local assistant" hidden={!chat} className="assistant-pane" style={{width:chat}}>
         <Splitter right size={chat} max={Math.min(480,width-side-480)} change={setRight}/>
@@ -235,7 +239,7 @@ function Studio({ snapshot, limits, smoke: testing }: Workspace) {
     <footer className="statusbar">
       <HardDrive size={13}/> Local only <i/> Field 07 <i/> Synthetic data
       <span role="status" className={count ? 'changed' : ''}>
-        {saving ? 'Saving…' : count ? count + ' unsaved · save before closing' : <><CircleCheck size={13}/> All changes saved</>}
+        {saving ? 'Saving…' : count ? count + ' unsaved · save before closing' : view === 'papers' ? 'Session draft · export before closing' : <><CircleCheck size={13}/> All changes saved</>}
       </span><i/> Rev {saved.revision}
     </footer>
     {palette && <Palette commands={commands} close={() => showPalette(false)}/>}
