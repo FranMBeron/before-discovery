@@ -1,5 +1,50 @@
 # Desktop engineering record · 17 December 2026
 
+## 13:52 ART · Paper review and local downloads
+
+- `9fe55f5` isolates the display modules from the POSIX runner. Windows
+  file identity, locking, replacement and navigation require native review.
+- `4b8e90a` adds the [Papers panel](PAPERS.md). The only additional IPC
+  operation writes a fresh bounded JSON worksheet to app data. No outbound
+  client, login, manuscript dispatch or automatic portal navigation.
+- `c60ac45` and `a7c94fe` add [manual packaging](DOWNLOADS.md) and report
+  missing native files before generating any links. The README links to
+  build instructions. Neither binaries nor live release URLs were published.
+
+From `apps/desktop`, `make browser` passed 13 Chromium workflow groups,
+including export with invented text, identity field omission and approval
+reset after an edit. `npm test` passed 57 tests. `make native` and the release
+equivalents (`cargo test --locked --offline --release` and a release build
+with `--features smoke` followed by launching the disposable smoke executable)
+passed 14 tests per profile and both native IPC smoke checks. Rebuild without
+the smoke feature for distribution.
+
+On the project Mac, `python3 -B release_test.py -v` passed 4 tests.
+`python3 -B release.py build` produced an ad hoc signed ARM64 ZIP, verified
+after extraction with `codesign --verify --deep --strict`. Tauri's filesystem
+watcher required a native host process. `python3 -B release.py sources` at
+`a7c94fe` produced a portable source kit. Both SHA-256 sidecars verified.
+A fresh extraction passed offline npm ci, TypeScript/Vite build, 57 Node
+tests, 4 packaging tests, Cargo metadata and offline discovery-display check.
+
+| Local archive | SHA-256 |
+| --- | --- |
+| Before-Discovery-0.1.0-macos-arm64.zip | `c8f7324fef61b0c049c35155225e2872cc298327fe6a319d5bdbf77c9c20f803` |
+| Before-Discovery-0.1.0-source.zip | `ac0fc1a62b7462fc2074682c26521aca62bc67a1e780179b3d7b5c828d16b599` |
+
+Native Linux and Windows builds remain unverified. This host lacks the
+target environments and the offline Cargo tree checks stopped at missing
+async-channel 2.5.0 and unicode-segmentation 1.14.0 respectively. The link
+generator refused the incomplete set. Next, build from this source kit on
+each native host, verify storage, export, restart and signatures, then
+review distribution separately. Apple notarization is also pending.
+
+Repository regression checks before and after editing used
+`python3 -m unittest -v` (528 tests, 43 skipped) and
+`.venv/bin/python -m unittest -v` (528 passed). The synthetic
+`python3 -m benchmark` preview listed 18 assignments. Demo and replay
+matched using a new temporary report. `git diff --check` passed.
+
 ## 12:49 ART · Desktop opening
 
 Local revision `1a3e65e` adds the black opening screen, vector bD monogram,
