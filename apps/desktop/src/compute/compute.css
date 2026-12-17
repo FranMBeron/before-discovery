@@ -1,0 +1,180 @@
+.compute {
+  container: compute / inline-size;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  flex: 1;
+  color: var(--text);
+  line-height: 1.45;
+}
+.compute-inner {
+  max-width: 1024px;
+  margin-inline: auto;
+  padding: clamp(16px, 3cqw, 32px);
+}
+.compute-invalid, .compute .compute-error { color: var(--red); }
+.compute h2, .compute h3, .compute legend {
+  margin: 0;
+  font-weight: 600;
+  letter-spacing: -.02em;
+}
+.compute h2 { font-size: 18px; }
+.compute h3, .compute legend { font-size: 14px; margin-bottom: 16px; }
+.compute p { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+.compute small { font-size: 11px; font-weight: 400; }
+.compute svg { flex: none; }
+.compute button, .compute input {
+  font: inherit;
+  color: inherit;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  padding: 7px 10px;
+  min-width: 0;
+}
+.compute button {
+  background: var(--panel);
+  cursor: pointer;
+  transition: background-color 120ms, color 120ms;
+}
+.compute button:enabled:hover { background: var(--raised); }
+.compute button:enabled:active { filter: brightness(1.18); }
+.compute button:disabled { opacity: .55; cursor: default; }
+.compute :is(input,button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.compute-header, .compute-header span, .compute-row > span,
+.compute-actions, .compute-actions button, .compute-tasks span,
+.compute-result strong, .compute-meter span, .compute-feedback {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.compute-header { justify-content: space-between; flex-wrap: wrap; }
+.compute-header span, .compute-feedback { color: var(--accent); font-size: 12px; }
+.compute-list { margin: 20px 0 24px; }
+.compute-row, .compute button.compute-row {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 1.5fr) .6fr .8fr;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+.compute .compute-legend {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  padding-block: 8px;
+}
+.compute-row > span:nth-child(n + 3) { justify-content: flex-end; }
+.compute button.compute-row > span:nth-child(n + 3) { font: 12px var(--mono); }
+.compute button.compute-row > span:nth-child(2), .compute-row svg { color: var(--muted); }
+.compute-row > span:nth-child(2) span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.compute-row i {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  background: var(--amber);
+  border-radius: 50%;
+}
+.compute button.compute-row[aria-pressed=true] {
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg));
+  box-shadow: inset 2px 0 var(--accent);
+}
+.compute button.compute-row[aria-pressed=true] > span:first-child,
+.compute button.compute-row[aria-pressed=true] svg { color: var(--accent); }
+.compute-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0,1fr));
+  gap: 24px;
+}
+.compute fieldset, .compute legend { padding: 0; border: 0; min-width: 0; }
+.compute fieldset { margin: 0; }
+.compute legend small { color: var(--amber); font-weight: 500; margin-left: 6px; }
+.compute-field { display: grid; min-width: 0; font-size: 12px; gap: 6px; }
+.compute-field > span { display: flex; justify-content: space-between; gap: 4px; flex-wrap: wrap; }
+.compute-field > span small { color: var(--muted); font: 11px var(--mono); }
+.compute input { background: var(--bg); font-size: 13px; }
+.compute input:hover { border-color: var(--muted); }
+.compute input[aria-invalid=true] { border-color: var(--red); }
+.compute-numbers, .compute-tasks { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.compute-numbers { margin-top: 16px; }
+.compute-numbers input { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.compute-actions { margin-top: 16px; gap: 8px; flex-wrap: wrap; }
+.compute-actions button { font-size: 12px; font-weight: 500; }
+.compute button.compute-primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.compute button.compute-primary:enabled:hover { background: var(--accent); filter: brightness(1.1); }
+.compute button.compute-link { color: var(--muted); background: none; border-color: transparent; }
+.compute button.compute-link:enabled:hover { color: var(--text); }
+.compute-feedback:not(:empty) { margin-top: 8px; }
+.compute-check { padding-left: 24px; border-left: 1px solid var(--line); }
+.compute-tasks button {
+  font-size: 12px;
+  padding: 12px;
+  text-align: left;
+  display: grid;
+  gap: 4px;
+}
+.compute-tasks button small { color: var(--muted); }
+.compute-tasks button[aria-pressed=true] {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg));
+}
+.compute-check p { margin-top: 12px; }
+.compute-result {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.compute-result strong { font-size: 12px; font-weight: 500; color: var(--accent); }
+.compute-result[data-fits=false] strong, .compute-meter[data-short=true] span:last-child { color: var(--amber); }
+.compute-meter {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 132px 1fr 72px;
+  gap: 8px;
+  font: 11px var(--mono);
+  --meter-color: var(--accent);
+}
+.compute-meter[data-short=true] { --meter-color: var(--amber); }
+.compute-meter span:last-child { justify-content: flex-end; color: var(--muted); }
+.compute-meter svg { color: var(--muted); }
+.compute-meter progress {
+  width: 100%;
+  height: 5px;
+  appearance: none;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--line);
+  border: 0;
+}
+.compute-meter progress::-webkit-progress-bar { background: var(--line); }
+.compute-meter progress::-webkit-progress-value { background: var(--meter-color); }
+.compute-meter progress::-moz-progress-bar { background: var(--meter-color); }
+.compute-sr { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+
+@container compute (max-width: 725px) {
+  .compute-details { grid-template-columns: minmax(0, 1fr); }
+  .compute-check { padding: 20px 0 0; border-left: 0; border-top: 1px solid var(--line); }
+  .compute-row, .compute button.compute-row { grid-template-columns: 104px minmax(0, 1fr) 48px 72px; padding: 8px; }
+}
+@container compute (max-width: 400px) {
+  .compute-row, .compute button.compute-row { grid-template-columns: 1fr 48px 72px; }
+  .compute-row > span:nth-child(2) { grid-area: 2 / 1 / 3 / 4; }
+  .compute .compute-legend > span:nth-child(2) { display: none; }
+  .compute-tasks { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .compute button { transition: none; }
+}
