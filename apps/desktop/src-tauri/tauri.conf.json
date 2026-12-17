@@ -13,5 +13,5 @@
       "capabilities":[{"identifier":"workspace","windows":["main"],"permissions":["allow-load-workspace","allow-save-workspace"]}]
     }
   },
-  "bundle": { "active":false, "icon":["icons/icon.png"] }
+  "bundle": { "active":true, "targets":["app"], "icon":["icons/icon.icns","icons/icon.png"] }
 }

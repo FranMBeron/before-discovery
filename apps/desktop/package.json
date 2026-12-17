@@ -1,6 +1,25 @@
 {
-  "name":"before-discovery-desktop","private":true,"version":"0.1.0","type":"module",
-  "scripts":{"build":"tsc --noEmit && vite build","test":"node --experimental-strip-types --test src/*/*.test.ts","smoke":"node smoke.mjs"},
-  "dependencies":{"@tauri-apps/api":"2.9.1","lucide-react":"0.577.0","react":"19.2.4","react-dom":"19.2.4"},
-  "devDependencies":{"@types/react":"19.2.14","@types/react-dom":"19.2.3","typescript":"5.9.3","vite":"7.3.1","playwright":"1.58.2"}
+  "name": "before-discovery-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "test": "node --experimental-strip-types --test src/*/*.test.ts",
+    "smoke": "node smoke.mjs"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.13.0",
+    "lucide-react": "0.577.0",
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "playwright": "1.58.2",
+    "typescript": "5.9.3",
+    "vite": "7.3.1"
+  }
 }
