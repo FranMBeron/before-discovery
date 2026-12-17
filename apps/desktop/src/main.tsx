@@ -3,12 +3,13 @@ import { createRoot } from 'react-dom/client'
 import {
   Aperture, ChevronRight, CircleCheck, Columns3, Crosshair, FileText, FlaskConical,
   HardDrive, MessageSquareText, Network, PanelLeft, PanelRight, Save, Search,
-  Server, UsersRound, X,
+  Server, UsersRound, X, NotebookPen,
 } from 'lucide-react'
 import './shell/shell.css'
-import { type EventItem, type View, type PointId, type Snapshot, points } from './model'
+import { type Arm, type Profile, type EventItem, type View, type PointId, type Snapshot, points } from './model'
 import { load, save, smoke } from './shell/bridge'
 import { panes, replaceNote, type Workspace } from './shell/state'
+import { capture } from './shell/capture'
 import { Palette, Splitter } from './shell/controls'
 import { Tree, Editor } from './files'
 import { documents, inspectNote } from './files/notes'
@@ -29,11 +30,20 @@ const views = [
 function Studio({ snapshot, limits, smoke: testing }: Workspace) {
   const [saved, setSaved] = useState(snapshot)
   const [notes, setNotes] = useState(snapshot.notes)
-  const [file, choose] = useState(0)
+  const [file, setFile] = useState(0)
+  const currentFile = useRef(0)
+  function choose(index: number) {
+    currentFile.current = index
+    setFile(index)
+  }
+  const [arm, setArm] = useState<Arm>('C')
+  const [profile, setProfile] = useState<Profile['kind']>('local')
   const [view, setView] = useState<View>('viewer')
   const [point, setPoint] = useState<PointId>('E1')
   const selected = useRef(point)
   const [reveal, setReveal] = useState(0)
+  const [loaded, setLoaded] = useState(true)
+  const canCapture = view === 'graph' || (view === 'viewer' && loaded)
   const [events, setEvents] = useState<EventItem[]>([
     { id:1, text:'Generated Field 07', view:'viewer', point:'E1' }
   ])
@@ -54,22 +64,34 @@ function Studio({ snapshot, limits, smoke: testing }: Workspace) {
   const { side, chat } = panes(width, left, right, sidebar && !(assistant && narrow), assistant)
   const active = views.find(v => v.id === view)!
 
-  function record(text: string, ref = selected.current, destination = view) {
-    setEvents(prev => [...prev.slice(-99), { id:prev.at(-1)!.id + 1, text, view:destination, point:ref,
-      file:destination === 'files' ? file : undefined }])
+  function record(text: string, ref = selected.current, destination = view, targetArm = arm, targetFile = currentFile.current) {
+    const entry = {
+      text, view:destination, point:ref,
+      file:destination === 'files' ? targetFile : undefined,
+      profile:destination === 'compute' ? profile : undefined,
+      arm:destination === 'agents' ? targetArm : undefined,
+    }
+    setEvents(prev => [...prev.slice(-99), { id:prev.at(-1)!.id + 1, ...entry }])
   }
-  function open(next: View) {
+  function revisit(entry: EventItem) {
+    if (entry.file !== undefined) choose(entry.file)
+    if (entry.arm) setArm(entry.arm)
+    if (entry.profile && !busy.current) setProfile(entry.profile)
+    select(entry.point, false)
+    open(entry.view, false)
+  }
+  function open(next: View, log = true) {
     setView(next)
     if (narrow) showAssistant(false)
     if (next === 'viewer' && view !== 'viewer') setReveal(n => n + 1)
-    record('Opened ' + views.find(v => v.id === next)!.label, selected.current, next)
+    if (log) record('Opened ' + views.find(v => v.id === next)!.label, selected.current, next)
     requestAnimationFrame(() => main.current?.focus({ preventScroll:true }))
   }
-  function select(id: PointId) {
+  function select(id: PointId, log = true) {
     selected.current = id
     setReveal(n => n + 1)
     setPoint(id)
-    record('Selected ' + points.find(p => p.id === id)!.label, id)
+    if (log) record('Selected ' + points.find(p => p.id === id)!.label, id)
   }
   async function commit(input: Snapshot, message: string, destination: View) {
     if (busy.current) throw new Error('A save is in progress. Try again shortly.')
@@ -79,7 +101,7 @@ function Studio({ snapshot, limits, smoke: testing }: Workspace) {
     try {
       const result = await save(input)
       setSaved(result)
-      record(message, point, destination)
+      record(message, point, destination, arm, file)
     } catch (error) {
       warn(String(error))
       throw error
@@ -95,6 +117,21 @@ function Studio({ snapshot, limits, smoke: testing }: Workspace) {
     await commit({ ...saved, notes: replaceNote(saved.notes, file, notes[file]) },
       'Saved ' + documents[file].name, 'files')
   }
+  function addMeasurement() {
+    try {
+      const block = capture(notes[1], point)
+      setNotes(prev => replaceNote(prev, 1, block.text))
+      choose(1)
+      open('files', false)
+      warn('')
+      record((block.text === notes[1] ? 'Located ' : 'Added ') + point + ' in notebook.md', point, 'files')
+      requestAnimationFrame(() => {
+        const field = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="notebook.md"]')
+        field?.focus()
+        field?.setSelectionRange(block.offset, block.offset + block.length)
+      })
+    } catch (error) { warn(String(error)) }
+  }
   function toggleLeft() {
     if (narrow) showAssistant(false)
     showSidebar(!side)
@@ -107,6 +144,7 @@ function Studio({ snapshot, limits, smoke: testing }: Workspace) {
     ...views.map(({id,label,icon}, i) => ({ label, icon, hint:'⌘' + (i+1), run:() => open(id) })),
     ...documents.map(({name}, i) => ({ label:name, icon:FileText, run:() => { choose(i); open('files') } })),
     ...points.map(p => ({ label:p.id + ' · ' + p.label, icon:Crosshair, run:() => { select(p.id); open('viewer') } })),
+    ...(canCapture ? [{ label:'Add ' + point + ' measurement to notebook', icon:NotebookPen, run:addMeasurement }] : []),
     { label:'Save note · ' + documents[file].name, icon:Save, hint:'⌘S', run:() => void saveFile().catch(() => {}) },
     { label:'Toggle sidebar', icon:PanelLeft, hint:'⌘B', run:toggleLeft },
     { label:'Toggle assistant', icon:MessageSquareText, hint:'⌘J', run:toggleRight },
@@ -116,7 +154,9 @@ function Studio({ snapshot, limits, smoke: testing }: Workspace) {
   ]
   useEffect(() => {
     if (testing) requestAnimationFrame(() => requestAnimationFrame(() => {
-      smoke(snapshot).then(() => { document.title = 'Smoke passed' }, () => { document.title = 'Smoke failed' })
+      smoke(snapshot).then(done => {
+        if (done) document.title = 'Smoke passed'
+      }, () => { document.title = 'Smoke failed' })
     }))
     const resize = () => setWidth(window.innerWidth)
     window.addEventListener('resize', resize)
@@ -172,24 +212,29 @@ function Studio({ snapshot, limits, smoke: testing }: Workspace) {
       <main ref={main} tabIndex={-1} aria-label={active.label}>
         <div className="trail"><span>Field 07</span><ChevronRight size={13}/><strong>{active.label}</strong>
           <span className="focus-ref"><Crosshair size={13}/>{point} · {points.find(p=>p.id===point)!.label}</span>
+          {canCapture && <button className="capture" onClick={addMeasurement}
+            title="Append this aperture measurement to notebook.md without saving">
+            <NotebookPen size={14}/> Add to notebook
+          </button>}
         </div>
         {warning && <div role="alert" className="warning">{warning}<button aria-label="Dismiss" onClick={() => warn('')}><X size={14}/></button></div>}
-        <div className="instrument" hidden={view!=='viewer'}><Viewer {...link} reveal={reveal}/></div>
+        <div className="instrument" hidden={view!=='viewer'}><Viewer {...link} reveal={reveal} loaded={loaded} setLoaded={setLoaded}/></div>
         <div className="instrument" hidden={view!=='graph'}><Graph {...link}/></div>
         <div className="instrument" hidden={view!=='files'}><Editor {...files}/></div>
-        <div className="instrument" hidden={view!=='agents'}><Agents {...link} record={text => record(text, point, 'agents')} limits={limits}/></div>
-        <div className="instrument" hidden={view!=='compute'}><Compute {...link} reportDirty={setProfileCount} record={text => record(text, point, 'compute')} profiles={saved.profiles}
+        <div className="instrument" hidden={view!=='agents'}><Agents {...link} arm={arm} limits={limits}
+          inspect={(next,text) => { setArm(next); record(text, point, 'agents', next) }}/></div>
+        <div className="instrument" hidden={view!=='compute'}><Compute {...link} active={profile} setActive={setProfile} reportDirty={setProfileCount} record={text => record(text, point, 'compute')} profiles={saved.profiles}
           save={profiles => commit({ ...saved, profiles }, 'Saved compute profiles', 'compute')}/></div>
       </main>
       <aside aria-label="Local assistant" hidden={!chat} className="assistant-pane" style={{width:chat}}>
         <Splitter right size={chat} max={Math.min(480,width-side-480)} change={setRight}/>
-        <Assistant {...link} choose={choose} record={record} events={events}/>
+        <Assistant {...link} revisit={revisit} record={record} events={events}/>
       </aside>
     </div>
     <footer className="statusbar">
       <HardDrive size={13}/> Local only <i/> Field 07 <i/> Synthetic data
       <span role="status" className={count ? 'changed' : ''}>
-        {saving ? 'Saving…' : count ? count + ' unsaved' : <><CircleCheck size={13}/> All changes saved</>}
+        {saving ? 'Saving…' : count ? count + ' unsaved · save before closing' : <><CircleCheck size={13}/> All changes saved</>}
       </span><i/> Rev {saved.revision}
     </footer>
     {palette && <Palette commands={commands} close={() => showPalette(false)}/>}

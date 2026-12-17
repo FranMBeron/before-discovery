@@ -97,7 +97,8 @@ fn main() {
                 if title == "Smoke passed" || title == "Smoke failed" {
                     let root = window.state::<Root>();
                     let ok = title == "Smoke passed" && window.is_visible().unwrap_or(false)
-                        && store::load(&root.0).is_ok_and(|s| s.revision == 1 && s.notes[0] == "Fixture");
+                        && store::load(&root.0).is_ok_and(|s| s.revision == 1 && s.notes[0] == "Fixture"
+                            && s.notes[1].is_empty() && s.profiles[1].cores == 9);
                     eprintln!("WKWebView + local IPC smoke: {}", if ok { "PASS" } else { "FAIL" });
                     let _ = std::fs::remove_dir_all(&root.0);
                     window.app_handle().exit(if ok { 0 } else { 1 });
@@ -141,5 +142,27 @@ mod tests {
         assert!(a.get("stack").is_none());
         assert!(b.get("stack").is_some());
         assert_eq!(b.get("stack"), c.get("stack"));
+        assert!(a.get("plan").is_none() && b.get("plan").is_none());
+        assert!(c.get("plan").is_some());
+    }
+
+    #[test]
+    fn only_local_workspace_ipc_is_enabled() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let app = &config["app"];
+        assert_eq!(app["windows"].as_array().unwrap().len(), 1);
+        assert_eq!(app["windows"][0]["dragDropEnabled"], false);
+        assert_eq!(app["security"]["capabilities"], serde_json::json!([{
+            "identifier":"workspace", "windows":["main"],
+            "permissions":["allow-load-workspace","allow-save-workspace"]
+        }]));
+        let policy = app["security"]["csp"].as_str().unwrap();
+        for directive in ["default-src 'none'", "script-src 'self'", "connect-src ipc:",
+                          "form-action 'none'", "frame-src 'none'", "base-uri 'none'"] {
+            assert!(policy.split(';').any(|rule| rule.trim() == directive));
+        }
+        assert!(!policy.contains("unsafe-eval"));
+        assert!(!policy.contains("http"));
     }
 }

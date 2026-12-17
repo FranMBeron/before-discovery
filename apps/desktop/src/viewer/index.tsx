@@ -84,11 +84,12 @@ function apertureCenter(id: PointId) {
   return { x: x + 0.5, y: y + 0.5 }
 }
 
-export default function Viewer({ point, select, open, reveal }: Link & { reveal?: number }) {
+export default function Viewer({ point, select, open, reveal, loaded, setLoaded }: Link & {
+  reveal: number, loaded: boolean, setLoaded:(loaded:boolean) => void
+}) {
   const stage = useRef<HTMLDivElement>(null)
   const drag = useRef<Drag | null>(null)
   const [size, setSize] = useState({ width, height })
-  const [loaded, setLoaded] = useState(true)
   const [camera, setCamera] = useState(fitted)
   const [cursor, setCursor] = useState<Position | null>(null)
   const [grid, setGrid] = useState(false)
@@ -104,7 +105,7 @@ export default function Viewer({ point, select, open, reveal }: Link & { reveal?
     setLoaded(true)
     setMarkers(true)
     setCamera(c => ({ zoom: c.zoom, center: apertureCenter(point) }))
-  }, [point, reveal])
+  }, [point, reveal, setLoaded])
 
   useLayoutEffect(() => {
     const element = stage.current!

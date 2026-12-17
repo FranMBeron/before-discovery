@@ -1,6 +1,6 @@
-import type { Limits } from '../model.ts'
+import type { Arm, Limits } from '../model.ts'
 
-export type Arm = 'A' | 'B' | 'C'
+export type { Arm } from '../model.ts'
 export const arms: readonly Arm[] = ['A', 'B', 'C']
 const stack = 'field_stack.v1'
 export const capabilities = {

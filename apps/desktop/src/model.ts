@@ -8,5 +8,9 @@ export const points = [
 export type Link = {point:PointId, select:(id:PointId)=>void, open:(view:View)=>void}
 export type Profile = {kind:'local'|'vps'|'tailscale',label:string,cores:number,memory:number}
 export type Snapshot = {revision:number,notes:[string,string,string],profiles:Profile[]}
-export type EventItem = {id:number, text:string, view:View, point:PointId, file?:number}
+export type Arm = 'A'|'B'|'C'
+export type EventItem = {
+  id:number, text:string, view:View, point:PointId,
+  file?:number, arm?:Arm, profile?:Profile['kind']
+}
 export type Limits = {tokens:number,cost:number,data_bytes:number,memory_bytes:number,wall_seconds:number,cpu_seconds:number,gpu_seconds:number}

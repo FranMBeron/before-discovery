@@ -10,7 +10,11 @@ import {
 } from './profiles'
 import './compute.css'
 
-type Props = Link & { reportDirty:(count:number)=>void, record:(message:string)=>void, profiles: Profile[], save: (profiles: Profile[]) => Promise<void> }
+type Props = Link & {
+  active: Kind, setActive:(kind:Kind)=>void,
+  reportDirty:(count:number)=>void, record:(message:string)=>void,
+  profiles:Profile[], save:(profiles:Profile[])=>Promise<void>
+}
 const slots = {
   local: { title: 'Local', icon: Monitor },
   vps: { title: 'VPS', icon: Server },
@@ -24,8 +28,7 @@ export default function Compute(props: Props) {
   return <Manager {...props} />
 }
 
-function Manager({ profiles, save, open, reportDirty, record }: Props) {
-  const [active, setActive] = useState<Kind>('local')
+function Manager({ profiles, save, open, reportDirty, record, active, setActive }: Props) {
   const [drafts, setDrafts] = useState<Partial<Record<Kind, Draft>>>({})
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [task, setTask] = useState<Workload>('stack')
@@ -40,6 +43,11 @@ function Manager({ profiles, save, open, reportDirty, record }: Props) {
   useEffect(() => {
     reportDirty(Object.values(drafts).filter(Boolean).length)
   }, [drafts, reportDirty])
+
+  useEffect(() => {
+    setChecked(false)
+    setStatus('idle')
+  }, [active])
 
   function check() {
     if (!checked && profile) {
@@ -107,8 +115,6 @@ function Manager({ profiles, save, open, reportDirty, record }: Props) {
             onClick={() => {
               if (row.kind === active) return
               setActive(row.kind)
-              setChecked(false)
-              setStatus('idle')
             }}
           >
             <span><Icon size={16} />{title}</span>

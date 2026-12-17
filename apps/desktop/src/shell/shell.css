@@ -69,3 +69,5 @@ kbd { margin-left:auto; font:11px var(--mono); color:var(--muted) }
 @media (prefers-reduced-motion:reduce) {
   *,*::before,*::after { animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important }
 }
+.capture { display:flex; align-items:center; gap:6px; padding:4px 7px; margin-left:3px; border:1px solid var(--line); color:#c7d0dc; border-radius:5px; white-space:nowrap }
+.capture:hover { background:var(--raised) }
