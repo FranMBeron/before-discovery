@@ -7,6 +7,17 @@ windows. All eight native participants confirmed active by 20:49:46.
 Only generated software fixtures are in scope. The Python inventory at
 `0838926` and its four reference traces are read-only.
 
+## First clean integrated export · 21:32:56 ART · c72d940
+
+| Gates | Owner / reviewer | Command and timing | Result and risk |
+|---|---|---|---|
+| 1–7 | Integrator / six module owners and Differential | `python3 -ISB rust/differential/export.py --toolchain "$BIN"` started at 21:20:30. Clean Cargo home and target. | 107/107 Rust tests, 8/8 comparison tests in 0.220 s, 5/5 bridge tests in 20.634 s. Offline build passed |
+| 8 | Differential / Observer, Integrator | Same export. 12 min 26 s wall including build, tests, dispatch, forced exits and replay. | First integrated PASS 72/72. No differences. Second export started from the identical revision at 21:32:56 |
+
+Each implementation rejected 36 deliberate changes to normalized results and
+32 corruptions of the original trace. Both exports identified the same 190
+files before testing. Only the second complete result remained outstanding.
+
 ## Pre-export freeze · 21:20:17 ART · 1367356
 
 | Scope | Owner / reviewer | Executed result | Remaining risk |
