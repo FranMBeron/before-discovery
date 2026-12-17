@@ -7,6 +7,28 @@ windows. All eight native participants confirmed active by 20:49:46.
 Only generated software fixtures are in scope. The Python inventory at
 `0838926` and its four reference traces are read-only.
 
+## First full differential · 21:05:52 ART
+
+| Gate | Owner / reviewer | Revision | Execution | Result and boundary |
+|---|---|---|---|---|
+| 8 | Differential / Observer | a3ece61 | `python3 -ISB rust/differential/compare.py` on a clean 184-file export, 20:56:17–21:05:52 (575.63 s) | Initial PASS 72/72. Two final exports still required with the stronger checks in 09b4fb4 |
+| 7 | Observer / Provider | 88ae542 | 12 module tests in 0.23 s and gate7 7/7 in 11.25 s. Invalid in-memory floating-point values now return an error before scoring. | Targeted PASS |
+| 1 | Integrator / Differential | 92fc7d7 20af1df | `cargo test --locked --offline --test investigation interrupted_setup` passed in 11.67 s. Build succeeded in debug and release. All test executables compiled in both profiles. | A valid partial setup retained its hold. A foreign file blocked replay. Full suites started at 21:06:03 |
+
+| Diagnostic | Assignments matched | Grants per implementation | Python seconds | Rust seconds |
+|---|---:|---:|---:|---:|
+| 101 survey | 18 | 258 | 75.250 | 69.798 |
+| 101 survey with faults | 18 | 163 | 35.763 | 43.581 |
+| 202 partition | 18 | 264 | 30.299 | 58.954 |
+| 202 partition with faults | 18 | 167 | 20.724 | 41.849 |
+
+The four cycles included 852 grants, ten forced exits, eight sealed resumes
+and eight independent verifications per implementation. The original
+diagnostic rejected 36 normalized mutations and 20 invalid Python traces.
+Separate checks on the same generated journals reconciled the new grant,
+host and evidence commitments. Timings cover dispatch and crash recovery
+only. Concurrent compilation and targeted checks affected the first cycle.
+
 ## Targeted integration · 20:58:18 ART · 16fec57
 
 | Gate | Owner / independent reviewer | Local SHA | Executed evidence (test times) | Status and risk |
