@@ -1,0 +1,222 @@
+.fv {
+  container: fv / size;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 13px;
+  user-select: none;
+}
+.fv .fv-row, .fv .fv-choice, .fv button, .fv-zoom, .fv-exposure, .fv-data dl {
+  display: flex;
+  align-items: center;
+}
+.fv .fv-row { gap: 8px; padding: 0 16px }
+.fv .fv-toolbar { min-height: 45px; border-bottom: 1px solid var(--line); gap: 4px }
+.fv .fv-choice { position: relative; gap: 4px; white-space: nowrap; font-weight: 550 }
+.fv .fv-choice svg { position: absolute; right: 5px; pointer-events: none; color: var(--muted) }
+.fv .fv-choice svg:first-child { left: 3px; right: auto }
+.fv .fv-choice select {
+  cursor: pointer;
+  appearance: none;
+  color: inherit;
+  font: inherit;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  padding: 5px 23px 5px 24px;
+}
+.fv .fv-choice select:hover, .fv .fv-row button:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--raised);
+}
+.fv .fv-choice option { background: var(--panel); color: var(--text) }
+.fv-flag {
+  color: var(--muted);
+  font: 11px var(--mono);
+  padding-left: 6px;
+  margin-left: 2px;
+  border-left: 1px solid var(--line);
+}
+.fv button {
+  cursor: pointer;
+  justify-content: center;
+  background: transparent;
+  color: var(--muted);
+  border: none;
+  border-radius: 5px;
+  padding: 0;
+  font: inherit;
+  gap: 4px;
+}
+.fv .fv-toolbar button { width: 28px; height: 28px }
+.fv .fv-toolbar button[aria-pressed=true] {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+}
+.fv button:disabled { opacity: 0.4; cursor: default }
+.fv :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+.fv-zoom { margin-left: auto; gap: 2px }
+.fv-zoom span { width: 45px; text-align: center; font: 12px var(--mono) }
+.fv-divider { height: 16px; width: 1px; background: var(--line); margin: 0 4px }
+.fv .fv-stage {
+  position: relative;
+  flex: 1;
+  min-height: 196px;
+  overflow: hidden;
+  background: #080a0e;
+  cursor: crosshair;
+  touch-action: none;
+  outline-offset: -2px;
+}
+.fv-stage:active { cursor: grabbing }
+.fv-plane { position: absolute; pointer-events: none }
+.fv-plane canvas, .fv-grid { display: block; position: absolute; inset: 0; width: 100%; height: 100% }
+.fv-grid {
+  background-image: linear-gradient(to right, #d1f8ff45 1px, transparent 1px),
+    linear-gradient(to bottom, #d1f8ff45 1px, transparent 1px);
+  background-size: 6.25% 10%;
+  box-shadow: inset -1px -1px #d1f8ff45;
+}
+.fv .fv-marker {
+  --mark: #e1e9f5;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  aspect-ratio: 1;
+  background: transparent;
+  border-radius: 50%;
+  border: 1px dashed var(--mark);
+  filter: drop-shadow(0 1px 2px #000c);
+}
+.fv .fv-marker[aria-pressed=true] { --mark: var(--accent); border: 1.5px solid var(--mark) }
+.fv .fv-marker[aria-pressed=true]::before, .fv .fv-marker[aria-pressed=true]::after {
+  content: '';
+  position: absolute;
+  height: 1px;
+  width: calc(100% + 18px);
+  background: linear-gradient(to right, var(--mark) 7px, transparent 7px, transparent calc(100% - 7px), var(--mark) 0);
+}
+.fv .fv-marker[aria-pressed=true]::after { transform: rotate(90deg) }
+.fv .fv-marker:hover, .fv .fv-marker:focus-visible { --mark: white; box-shadow: 0 0 0 4px #ffffff2e }
+.fv-marker span {
+  position: absolute;
+  bottom: calc(50% + 10px);
+  left: calc(100% + 5px);
+  color: var(--mark);
+  font: 11px var(--mono);
+  line-height: 1.3;
+  padding: 3px 5px;
+  background: #0b121ad9;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+.fv-marker span[data-side=left] { left: auto; right: calc(100% + 5px) }
+.fv-scale, .fv-cursor {
+  position: absolute;
+  bottom: 13px;
+  color: #ecf0f5;
+  font: 11px var(--mono);
+  text-shadow: 0 1px 2px #000;
+  pointer-events: none;
+  white-space: pre;
+}
+.fv-cursor { right: 16px; padding: 4px 6px; background: #060a11c9; border-radius: 3px }
+.fv-scale { left: 18px; text-align: center; padding-bottom: 6px; border-bottom: 1px solid currentColor }
+.fv-scale::before, .fv-scale::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 5px;
+  width: 1px;
+  background: currentColor;
+}
+.fv-scale::after { left: auto; right: 0 }
+.fv .fv-adjust {
+  gap: 20px;
+  min-height: 43px;
+  color: var(--muted);
+  border-block: 1px solid var(--line);
+  font-size: 12px;
+}
+.fv .fv-adjust .fv-choice { color: var(--text); font-weight: 500 }
+.fv-exposure { margin-left: auto; gap: 8px; white-space: nowrap }
+.fv-exposure input { width: clamp(68px, 18cqw, 164px); accent-color: var(--accent); cursor: pointer }
+.fv-exposure output { width: 57px; text-align: right; color: var(--text); font: 12px var(--mono) }
+.fv-readout { padding: 10px 0 16px; background: var(--bg) }
+.fv .fv-target svg:first-child { color: var(--accent) }
+.fv-position { font: 11px var(--mono); color: var(--muted); white-space: pre }
+.fv .fv-graph { margin-left: auto; color: var(--accent); font-size: 12px; padding: 6px }
+.fv .fv-data { gap: clamp(12px, 4cqw, 48px); margin-top: 10px }
+.fv-trace { color: var(--accent); height: 42px; width: 25%; min-width: 56px }
+.fv-data dl { flex: 1; margin: 0; gap: 8px; justify-content: space-between; padding-right: 8px }
+.fv-data dt { color: var(--muted); font-size: 11px; margin-bottom: 4px; white-space: nowrap }
+.fv-data dd { font: 15px var(--mono); margin: 0; white-space: nowrap }
+.fv-data small { color: var(--muted); font-size: 11px }
+.fv-empty {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  height: 100%;
+  gap: 12px;
+  color: var(--muted);
+  cursor: default;
+}
+.fv .fv-empty button { padding: 7px 12px; background: var(--raised); color: var(--accent) }
+.fv .fv-empty button:hover { color: var(--text) }
+@container fv (width < 490px) {
+  .fv .fv-row { padding-inline: 8px; gap: 4px }
+  .fv .fv-toolbar { gap: 1px }
+  .fv-flag, .fv-position, .fv-exposure span { display: none }
+  .fv-data dl { padding-right: 0 }
+  .fv-data dd { font-size: 13px }
+  .fv-trace { width: 18% }
+}
+@container fv (width < 370px) {
+  .fv .fv-toolbar { flex-wrap: wrap; padding-block: 4px }
+  .fv .fv-adjust { flex-wrap: wrap; padding-block: 6px }
+  .fv .fv-graph { padding: 4px 0 }
+  .fv-trace { display: none }
+}
+@container fv (height < 570px) {
+  .fv-readout { padding: 6px 0 10px }
+  .fv .fv-data { margin-top: 4px }
+  .fv .fv-adjust, .fv .fv-toolbar { min-height: 37px }
+}
+
+/* When both outer panes are hidden, give the detector the full height. */
+.fv-body { flex: 1; display: flex; flex-direction: column; min-height: 0 }
+@container fv (width >= 820px) and (height >= 420px) and (aspect-ratio > 17 / 10) {
+  .fv-body[data-loaded=true] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(200px, 21cqw, 268px);
+    grid-template-rows: minmax(196px, 1fr) auto;
+  }
+  .fv .fv-adjust { border-bottom: none }
+  .fv-readout {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    border-left: 1px solid var(--line);
+    position: relative;
+    padding-block: 16px 48px;
+    overflow: auto;
+  }
+  .fv-readout .fv-row, .fv-data dl {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+  .fv .fv-position { padding-left: 4px }
+  .fv .fv-target select { width: 100% }
+  .fv .fv-graph { position: absolute; bottom: 12px; left: 12px }
+  .fv .fv-data { margin-top: 18px }
+  .fv-trace { width: 100%; height: clamp(42px, 12cqh, 100px) }
+  .fv-data dl { padding: 0; gap: 0 }
+  .fv-data dl > div { padding: clamp(8px, 2cqh, 18px) 0; border-top: 1px solid var(--line) }
+}
