@@ -32,6 +32,50 @@ const shot = name => page.screenshot({path:'.smoke/' + name + '.png', animations
 const nav = name => page.getByRole('navigation',{name:'Workspace'}).getByRole('button',{name}).click()
 try {
   await page.goto(origin)
+  const opening = page.getByRole('status',{name:'Opening Before Discovery'})
+  const planet = opening.locator('.opening-planet')
+  const stars = opening.locator('.opening-stars').first()
+  await opening.waitFor()
+  assert.equal(await opening.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(0, 0, 0)')
+  const center = await opening.locator('.opening-mark').boundingBox()
+  assert.ok(Math.abs(center.x + center.width/2 - 700) < 1 && Math.abs(center.y + center.height/2 - 445) < 1)
+  const before = await planet.boundingBox()
+  const field = await stars.boundingBox()
+  await page.waitForFunction(({x,y}) => {
+    const pos = document.querySelector('.opening-planet')?.getBoundingClientRect()
+    return pos && Math.hypot(pos.x - x, pos.y - y) > 85
+  }, before)
+  const after = await planet.boundingBox()
+  assert.ok(Math.abs(after.height - before.height) < 5, 'The planet must stay round')
+  const gap = await opening.evaluate(el => {
+    const tail = el.querySelector('.opening-orbit > path')
+    const tip = tail.getPointAtLength(tail.getTotalLength()).matrixTransform(tail.getScreenCTM())
+    const center = new DOMPoint().matrixTransform(el.querySelector('.opening-planet').getScreenCTM())
+    return Math.hypot(tip.x - center.x, tip.y - center.y)
+  })
+  assert.ok(gap < 1, 'The moving trail must end at the planet')
+  assert.notEqual((await stars.boundingBox()).x, field.x)
+  await page.screenshot({ path:'.smoke/opening.png' })
+  await opening.waitFor({state:'detached'})
+  console.log('PASS centered opening, star drift, orbit and automatic handoff')
+  // Hold the fixture module until after one full revolution. Skipping the
+  // animation must never let the studio open with unverified workspace data.
+  let release
+  const delayed = new Promise(resolve => { release = resolve })
+  await page.route('**/assets/browser-*.js', async route => {
+    await delayed
+    await route.fallback()
+  }, {times:1})
+  await page.reload({waitUntil:'domcontentloaded'})
+  await opening.click()
+  await page.waitForFunction(() => {
+    const orbit = document.querySelector('.opening-orbit')?.getAnimations()[0]
+    return orbit && orbit.currentTime > orbit.effect.getTiming().duration
+  })
+  assert.equal(await page.locator('main').count(), 0)
+  release()
+  await opening.waitFor({state:'detached',timeout:1500})
+  console.log('PASS slow workspace load stays behind the opening even after a click')
   await page.locator('canvas').waitFor()
   await shot('viewer')
   const split = page.getByRole('separator',{ name:'Sidebar width' })
@@ -155,6 +199,9 @@ try {
   assert.equal(await button(/^VPS/).getAttribute('aria-pressed'), 'true')
   console.log('PASS timeline restores arm and profile after switching')
   await page.reload()
+  await opening.waitFor()
+  await page.keyboard.press('Escape')
+  await opening.waitFor({state:'detached',timeout:1500})
   await nav('Compute')
   await button(/^VPS/).click()
   assert.equal(await label.inputValue(), 'Synthetic Lab')
@@ -171,7 +218,12 @@ try {
   await button('Add to notebook').click()
   assert.equal(await note.inputValue(), captured)
   await shot('captured')
+  await page.emulateMedia({reducedMotion:'reduce'})
   await page.reload()
+  await page.locator('main').waitFor({timeout:1500})
+  await opening.waitFor({state:'detached',timeout:1500})
+  await page.emulateMedia({reducedMotion:'no-preference'})
+  console.log('PASS opening skip and reduced motion')
   await nav('Notebook')
   await tab('notebook.md').click()
   assert.equal(await note.inputValue(), 'Draft🪐 [E3]')
@@ -214,6 +266,7 @@ try {
   await page.evaluate(() => localStorage.setItem('bd-fixture-v1','{'))
   await page.reload()
   await see('Workspace unavailable')
+  assert.equal(await opening.count(), 0)
   await button('Retry opening').click()
   assert.equal(await page.evaluate(() => localStorage.getItem('bd-fixture-v1')), '{')
   assert.deepEqual(errors, [])

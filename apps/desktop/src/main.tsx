@@ -6,6 +6,7 @@ import {
   Server, UsersRound, X, NotebookPen,
 } from 'lucide-react'
 import './shell/shell.css'
+import Opening from './shell/Opening'
 import { type Arm, type Profile, type EventItem, type View, type PointId, type Snapshot, points } from './model'
 import { load, save, smoke } from './shell/bridge'
 import { panes, replaceNote, type Workspace } from './shell/state'
@@ -243,7 +244,8 @@ function Studio({ snapshot, limits, smoke: testing }: Workspace) {
 
 const root = createRoot(document.getElementById('root')!)
 function start() {
-  load().then(data => root.render(<Studio {...data}/>), () => {
+  root.render(<Opening/>)
+  load().then(data => root.render(<Opening><Studio {...data}/></Opening>), () => {
     root.render(<div className="unavailable" role="alert">
       <h1>Workspace unavailable</h1>
       <p>Local data could not be verified. No files were overwritten.</p>

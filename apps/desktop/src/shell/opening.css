@@ -1,0 +1,46 @@
+/* Match the native window before the first WebView paint. */
+:root:has(#root:empty) { background:#000 }
+.opening {
+  position:fixed;
+  z-index:1000;
+  inset:0;
+  display:grid;
+  place-items:center;
+  overflow:hidden;
+  isolation:isolate;
+  background:#000;
+  transition:opacity 240ms ease-out;
+}
+.opening[data-closing="true"] { opacity:0; pointer-events:none }
+.opening-stars {
+  position:absolute;
+  inset:-6%;
+  width:112%;
+  height:112%;
+  animation:bd-drift 18s linear infinite alternate;
+}
+.opening-stars:nth-child(2) { animation-duration:11s }
+.opening-stars:nth-child(3) { animation-duration:6s }
+.opening-mark {
+  position:relative;
+  width:clamp(245px,40vmin,410px);
+  max-width:92vmin;
+  animation:bd-appear 400ms ease-out both;
+}
+.opening-orbit, .opening-counter {
+  /* The SVG's origin is already at the center of the monogram. */
+  transform-origin:0 0;
+  transform-box:view-box;
+  animation:bd-revolve var(--orbit) linear infinite;
+}
+.opening-counter { animation-direction:reverse }
+@keyframes bd-revolve { to { transform:rotate(360deg) } }
+@keyframes bd-drift {
+  from { transform:translate(2%,1%); opacity:.82 }
+  to { transform:translate(-2%,-1%); opacity:1 }
+}
+@keyframes bd-appear { from { opacity:0; transform:scale(.96) } }
+@media (prefers-reduced-motion:reduce) {
+  .opening { transition:none }
+  .opening-stars, .opening-mark, .opening-orbit, .opening-counter { animation:none }
+}

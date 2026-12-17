@@ -6,7 +6,7 @@
     "windows": [{
       "label":"main","create":false,"title":"Before Discovery · Simulation",
       "width":1400,"height":890,"minWidth":800,"minHeight":620,
-      "center":true, "dragDropEnabled":false, "backgroundColor":"#101216"
+      "center":true, "dragDropEnabled":false, "backgroundColor":"#000000"
     }],
     "security": {
       "csp":"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src ipc:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'",
