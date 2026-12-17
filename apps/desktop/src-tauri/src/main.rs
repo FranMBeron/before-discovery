@@ -1,4 +1,5 @@
-//! Embedded, offline workspace. No command accepts a path or dispatches a task.
+//! Local workspace with an isolated read-only metadata command.
+mod lookup;
 mod store;
 
 use serde::{Deserialize, Serialize};
@@ -83,6 +84,7 @@ fn export_review(root: State<'_, Root>, text: String) -> Result<String, String> 
 
 fn main() {
     tauri::Builder::default()
+        .manage(std::sync::Arc::new(lookup::Gate::default()))
         .setup(|app| {
             #[cfg(not(feature = "smoke"))]
             let path = app.path().app_data_dir()?;
@@ -116,7 +118,7 @@ fn main() {
             window.build()?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![load_workspace, save_workspace, export_review])
+        .invoke_handler(tauri::generate_handler![load_workspace, save_workspace, export_review, lookup::lookup_papers])
         .run(tauri::generate_context!())
         .expect("Unable to open the local workspace");
 }
@@ -156,7 +158,7 @@ mod tests {
     }
 
     #[test]
-    fn only_local_workspace_ipc_is_enabled() {
+    fn only_workspace_and_read_only_lookup_ipc_are_enabled() {
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         let app = &config["app"];
@@ -164,7 +166,7 @@ mod tests {
         assert_eq!(app["windows"][0]["dragDropEnabled"], false);
         assert_eq!(app["security"]["capabilities"], serde_json::json!([{
             "identifier":"workspace", "windows":["main"],
-            "permissions":["allow-load-workspace","allow-save-workspace","allow-export-review"]
+            "permissions":["allow-load-workspace","allow-save-workspace","allow-export-review","allow-lookup-papers"]
         }]));
         let policy = app["security"]["csp"].as_str().unwrap();
         for directive in ["default-src 'none'", "script-src 'self'", "connect-src ipc:",

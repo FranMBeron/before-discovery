@@ -1,9 +1,19 @@
-# Desktop downloads · 0.1.0
+# Desktop downloads · 0.2.0
 
 **Local preview. No public binaries have been released.** These instructions
 prepare native builds and links without publishing anything. Keep the source
 kit's directory layout when extracting it. Use one native machine per target.
 Do not run builds against a workspace containing personal research material.
+
+## Installing and updating
+
+The local preview has no background updater. Check the version in the status
+bar. On macOS, quit the app after saving notes and exporting any session-only
+drafts, verify the trusted archive, and copy the extracted app into
+`~/Applications`. Replace only the previous bundle. Workspace data is held
+separately under the application identifier `org.before-discovery.studio`.
+Preserve a backup before changing versions. Ad hoc signatures do not
+authenticate a publisher. There is no public update feed or signing key.
 
 ## Requirements
 
@@ -30,7 +40,7 @@ PATH. Use the matching `.npm-cache` if preparing a clean frontend.
 ```sh
 python3 -B release.py build
 cd target/downloads
-shasum -a 256 -c Before-Discovery-0.1.0-macos-arm64.zip.sha256
+shasum -a 256 -c Before-Discovery-0.2.0-macos-arm64.zip.sha256
 ```
 
 The ZIP contains Before Discovery.app. The script checks the architecture,
@@ -46,8 +56,8 @@ Ayatana AppIndicator and Debian packaging tools available.
 ```sh
 python3 -B release.py build
 cd target/downloads
-sha256sum -c Before-Discovery-0.1.0-linux-x64.deb.sha256
-dpkg-deb --info Before-Discovery-0.1.0-linux-x64.deb
+sha256sum -c Before-Discovery-0.2.0-linux-x64.deb.sha256
+dpkg-deb --info Before-Discovery-0.2.0-linux-x64.deb
 ```
 
 The script checks package version and architecture. Verify installation,
@@ -62,7 +72,7 @@ executable. It does not install WebView2, run an installer or sign the binary.
 ```powershell
 py -3 -B release.py build
 Set-Location target/downloads
-$file = 'Before-Discovery-0.1.0-windows-x64.zip'
+$file = 'Before-Discovery-0.2.0-windows-x64.zip'
 if ((Get-FileHash $file -Algorithm SHA256).Hash -ne (Get-Content "$file.sha256").Split(' ')[0]) { throw "Hash mismatch" }
 ```
 
@@ -73,7 +83,7 @@ locking, restart, export, and platform signing on a disposable Windows host.
 
 From the full checkout, `python3 -B release.py sources` exports the committed
 desktop sources, seven shared Rust files and license as
-`Before-Discovery-0.1.0-source.zip`. It excludes dependencies, binaries and
+`Before-Discovery-0.2.0-source.zip`. It excludes dependencies, binaries and
 user state. The kit supports native builds without the rest of the project.
 Run `python3 -B release_test.py -v` for offline packaging tests.
 
@@ -85,9 +95,9 @@ Verify provenance, platform signatures and clean-host smoke tests separately.
 
 Reserved destinations for a later GitHub release, currently **inactive**:
 
-- `https://github.com/FranMBeron/Before-Discovery/releases/download/desktop-v0.1.0/Before-Discovery-0.1.0-macos-arm64.zip`
-- `https://github.com/FranMBeron/Before-Discovery/releases/download/desktop-v0.1.0/Before-Discovery-0.1.0-linux-x64.deb`
-- `https://github.com/FranMBeron/Before-Discovery/releases/download/desktop-v0.1.0/Before-Discovery-0.1.0-windows-x64.zip`
+- `https://github.com/FranMBeron/Before-Discovery/releases/download/desktop-v0.2.0/Before-Discovery-0.2.0-macos-arm64.zip`
+- `https://github.com/FranMBeron/Before-Discovery/releases/download/desktop-v0.2.0/Before-Discovery-0.2.0-linux-x64.deb`
+- `https://github.com/FranMBeron/Before-Discovery/releases/download/desktop-v0.2.0/Before-Discovery-0.2.0-windows-x64.zip`
 
 No script creates tags, publishes assets or contacts GitHub. Keep README
 links pointing here until a release is approved and the remote files verified.

@@ -10,7 +10,7 @@
     }],
     "security": {
       "csp":"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src ipc:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'",
-      "capabilities":[{"identifier":"workspace","windows":["main"],"permissions":["allow-load-workspace","allow-save-workspace","allow-export-review"]}]
+      "capabilities":[{"identifier":"workspace","windows":["main"],"permissions":["allow-load-workspace","allow-save-workspace","allow-export-review","allow-lookup-papers"]}]
     }
   },
   "bundle": { "active":true, "targets":["app"], "icon":["icons/icon.icns","icons/icon.png"] }
