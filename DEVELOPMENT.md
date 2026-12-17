@@ -7,6 +7,14 @@ windows. All eight native participants confirmed active by 20:49:46.
 Only generated software fixtures are in scope. The Python inventory at
 `0838926` and its four reference traces are read-only.
 
+## Thirty-minute checkpoint · 21:18:51 ART · 9529dbd
+
+| Gates | Owner / reviewer | Command and result at 30 min | Remaining verification |
+|---|---|---|---|
+| 1–7 | Integrator / seven peer reviews below | `e102367` debug and release each passed 107/107 in 112.41 and 108.59 s. Seed 317 matched all four sealed reopens. `git diff --check a3ece61 HEAD` clean. | No pending native corrections. Process timing and local custody limits remain |
+| Python | Integrator | Serial post-edit `python3 -m unittest -v` 528 discovered, 43 optional skips, 171.195 s. `.venv/bin/python -m unittest -v` started 21:16:47. | Venv, fresh preview and demo/replay in progress |
+| 8 | Differential / Observer | First diagnostic matched 72/72 in 575.63 s at a3ece61. All seven peers finished. | Two full committed exports pending. No parity conclusion on the integrated revision yet |
+
 ## Native suites and CLI · 21:13:56 ART · e102367
 
 | Gates | Owner / reviewer | Command | Counts and elapsed time | Status and risks |
