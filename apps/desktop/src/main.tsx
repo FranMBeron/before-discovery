@@ -1,3 +1,4 @@
+import { version } from '../package.json'
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -229,7 +230,7 @@ function Studio({ snapshot, limits, smoke: testing }: Workspace) {
           inspect={(next,text) => { setArm(next); record(text, point, 'agents', next) }}/></div>
         <div className="instrument" hidden={view!=='compute'}><Compute {...link} active={profile} setActive={setProfile} reportDirty={setProfileCount} record={text => record(text, point, 'compute')} profiles={saved.profiles}
           save={profiles => commit({ ...saved, profiles }, 'Saved compute profiles', 'compute')}/></div>
-        <div className="instrument" hidden={view!=='papers'}><Papers notebook={notes[1]}/></div>
+        <div className="instrument" hidden={view!=='papers'}><Papers active={view==='papers'} notebook={notes[1]}/></div>
       </main>
       <aside aria-label="Local assistant" hidden={!chat} className="assistant-pane" style={{width:chat}}>
         <Splitter right size={chat} max={Math.min(480,width-side-480)} change={setRight}/>
@@ -237,7 +238,7 @@ function Studio({ snapshot, limits, smoke: testing }: Workspace) {
       </aside>
     </div>
     <footer className="statusbar">
-      <HardDrive size={13}/> Local only <i/> Field 07 <i/> Synthetic data
+      <HardDrive size={13}/> v{version} · Local workspace <i/> Field 07 <i/> Synthetic data
       <span role="status" className={count ? 'changed' : ''}>
         {saving ? 'Saving…' : count ? count + ' unsaved · save before closing' : view === 'papers' ? 'Session draft · export before closing' : <><CircleCheck size={13}/> All changes saved</>}
       </span><i/> Rev {saved.revision}

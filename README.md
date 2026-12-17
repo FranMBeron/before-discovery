@@ -16,7 +16,9 @@ Local preview · [macOS](apps/desktop/DOWNLOADS.md#macos) ·
 
 These links lead to native build instructions. Public downloads are pending.
 [Paper review](apps/desktop/PAPERS.md) prepares local worksheets for AAS
-Journals, Astronomy & Astrophysics, OpenReview and arXiv. Submission is manual.
+Journals, Astronomy & Astrophysics, OpenReview and arXiv. The optional
+read-only lookup sends individual queries to arXiv or OpenReview after
+confirmation. The app cannot submit manuscripts or post reviews.
 
 ## What we are building
 

@@ -23,3 +23,17 @@
 .papers pre,.papers output { white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.6 var(--mono); user-select:text; -webkit-user-select:text }
 .papers pre { max-height:230px; overflow:auto; background:var(--panel); padding:12px }
 .papers summary { cursor:pointer }
+.paper-modes,.paper-switch { display:flex; align-items:center; gap:16px }
+.paper-modes { margin:12px 0; border-bottom:1px solid var(--line) }
+.paper-modes button { border-bottom:2px solid transparent; padding:7px 1px; color:var(--muted) }
+.paper-modes button[aria-pressed=true] { border-color:var(--accent); color:var(--text) }
+.paper-switch { gap:3px; background:var(--panel); width:max-content; padding:3px; border:1px solid var(--line); border-radius:7px }
+.paper-switch button { padding:5px 14px; border-radius:4px; color:var(--muted) }
+.paper-switch button[aria-pressed=true] { background:#25403e; color:var(--accent) }
+.paper-lookup strong { display:flex; align-items:center; gap:6px }
+.paper-lookup .paper-confirm { margin-top:12px; color:var(--text) }
+.paper-lookup [role=alert] { color:var(--amber) }
+.paper-lookup article { padding:16px 0; border-top:1px solid var(--line); white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; -webkit-user-select:text }
+.paper-lookup h3 { margin:4px 0; font-size:15px }
+.paper-lookup article div { line-height:1.6; margin:10px 0 }
+.paper-lookup small { font:12px var(--mono); color:var(--accent) }

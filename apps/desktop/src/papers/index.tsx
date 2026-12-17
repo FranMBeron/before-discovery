@@ -1,10 +1,12 @@
 import { useState } from 'react'
-import { BookOpenText, Circle, Download, LockKeyhole } from 'lucide-react'
+import { BookOpenText, Circle, Download, LockKeyhole, ShieldCheck } from 'lucide-react'
 import { exportReview } from '../shell/bridge'
 import { empty, prepare, venues, type Draft, type Venue } from './review'
+import Lookup from './SearchPanel'
 import './papers.css'
 
-export default function Papers({notebook}:{notebook:string}) {
+export default function Papers({notebook,active}:{notebook:string,active:boolean}) {
+  const [search,setSearch] = useState(false)
   const [id, setId] = useState<Venue>('aas')
   const [draft, setDraft] = useState<Draft>(empty)
   const [reviewed, setReviewed] = useState(false)
@@ -25,8 +27,18 @@ export default function Papers({notebook}:{notebook:string}) {
     finally { setBusy(false) }
   }
   return <div className="papers">
-    <div className="paper-head"><BookOpenText size={20}/><h2>Prepare a manuscript</h2>
-      <span><LockKeyhole size={13}/> Offline</span></div>
+    <div className="paper-head"><BookOpenText size={20}/><h2>Papers</h2>
+      <span>{search ? <><ShieldCheck size={14}/> Read only</> : <><LockKeyhole size={13}/> Local draft</>}</span></div>
+    <div className="paper-modes">
+      <button aria-pressed={!search} onClick={()=>setSearch(false)}>Manuscript</button>
+      <button aria-pressed={search} onClick={()=>setSearch(true)}>API lookup</button>
+    </div>
+    {search && active && <Lookup useInvitation={value=>{
+      setId('openreview')
+      change('destination',value)
+      setSearch(false)
+    }}/>}
+    <div hidden={search}>
     <p>Drafts stay in this session. Export a local copy before closing.</p>
     <fieldset disabled={busy}>
       <div className="paper-fields">
@@ -56,5 +68,6 @@ export default function Papers({notebook}:{notebook:string}) {
         <Download size={15}/>Export worksheet</button><span>Manual submission only</span></div>
       <output>{message}</output>
     </fieldset>
+    </div>
   </div>
 }

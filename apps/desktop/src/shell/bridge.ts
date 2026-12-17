@@ -1,8 +1,18 @@
 import { invoke } from '@tauri-apps/api/core'
+import type { Query, Page } from '../papers/lookup'
 import type { Snapshot } from '../model'
 import { validate, type Workspace } from './state'
 
 const browser = import.meta.env.MODE === 'browser'
+
+export async function lookup(query: Query): Promise<Page> {
+  if (!browser) return invoke<Page>('lookup_papers', {query})
+  // Browser builds are only for isolated tests. Never make external requests.
+  if (query.key==='Missing') return {items:[],more:false}
+  if (query.key==='Denied') throw 'Access denied.'
+  return {more:false,items:[{id:query.key, title:'Invented '+query.kind, detail:'Fixture',
+    summary:'<b>Plain text</b>', due_ms:query.kind==='invitation' ? 1893456000000 : null}]}
+}
 
 export async function exportReview(text: string): Promise<string> {
   if (!browser) return invoke<string>('export_review', {text})
@@ -31,6 +41,9 @@ export async function save(snapshot: Snapshot): Promise<Snapshot> {
 // Reload WKWebView to exercise both initial mount and rehydration over IPC.
 export async function smoke(snapshot: Snapshot) {
   if (snapshot.revision === 0) {
+    const atom = await lookup({kind:'arxiv',key:'9912.99999'})
+    const forum = await lookup({kind:'forum',key:'FakeForum',token:'fixture-token-only'})
+    if (atom.items[0]?.title!=='Fixture' || forum.items[0]?.id!=='FakeNote') throw new Error('API smoke failed')
     const first: Snapshot = {
       ...snapshot, notes: ['Fixture', '', ''],
       profiles: snapshot.profiles.map(p => p.kind === 'vps' ? {...p, cores:9} : p),
