@@ -188,7 +188,7 @@ function Studio({ snapshot, limits, smoke: testing }: Workspace) {
   })
   return <div className="studio">
     <header className="topbar">
-      <div className="identity">
+      <div className="identity" title="Before Discovery · Agentic Research Environment (ARE) for astronomy">
         <svg viewBox="0 0 32 32" width="28" height="28" fill="none" aria-hidden="true">
           <circle cx="16" cy="16" r="11.5" stroke="currentColor" strokeWidth="1.4"/>
           <path d="M16 5Q16 16 27 16Q16 16 16 27Q16 16 5 16Q16 16 16 5" fill="currentColor"/>

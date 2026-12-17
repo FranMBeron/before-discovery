@@ -1,9 +1,11 @@
 # Before Discovery architecture
 
-The product is a reusable harness that helps a model decide what to test next,
-use evidence from prior steps, stay within budget and recover after interruption.
-A separate benchmark measures the value of those capabilities. An astronomy
-task is one possible workload. Core modules must work with invented tasks.
+Before Discovery is an Agentic Research Environment (ARE) for astronomy.
+The desktop app gives researchers a workspace for inspecting evidence and
+costs. Its reusable research harness helps an agent decide what to test next,
+use prior evidence, stay within budget and recover after interruption.
+A separate benchmark measures the value of those capabilities. Core modules
+must also work with invented tasks outside astronomy.
 
 ## Boundaries
 

@@ -81,6 +81,18 @@ locking, restart, export, and platform signing on a disposable Windows host.
 
 ## Manual release preparation
 
+### GitHub About
+
+An open-source Agentic Research Environment (ARE) for astronomy. Put your tokens to work. Help humanity understand the universe.
+
+### Release introduction
+
+**Before Discovery · An Agentic Research Environment (ARE) for astronomy**
+
+*Put your tokens to work. Help humanity understand the universe.*
+
+### Package checks
+
 From the full checkout, `python3 -B release.py sources` exports the committed
 desktop sources, seven shared Rust files and license as
 `Before-Discovery-0.2.0-source.zip`. It excludes dependencies, binaries and

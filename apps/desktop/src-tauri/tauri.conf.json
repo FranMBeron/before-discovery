@@ -13,5 +13,9 @@
       "capabilities":[{"identifier":"workspace","windows":["main"],"permissions":["allow-load-workspace","allow-save-workspace","allow-export-review","allow-lookup-papers"]}]
     }
   },
-  "bundle": { "active":true, "targets":["app"], "icon":["icons/icon.icns","icons/icon.png"] }
+  "bundle": {
+    "active":true, "targets":["app"], "icon":["icons/icon.icns","icons/icon.png"],
+    "shortDescription":"An open-source Agentic Research Environment (ARE) for astronomy.",
+    "longDescription":"Before Discovery is an open-source Agentic Research Environment (ARE) for astronomy. Put your tokens to work. Help humanity understand the universe."
+  }
 }

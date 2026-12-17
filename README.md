@@ -1,12 +1,19 @@
 # Before Discovery
 
-Before Discovery is an open-source harness for autonomous research. It is designed
-to let a model track hypotheses, choose experiments, manage compute and context,
-and resume from verified evidence. Astronomy is our first application.
+**An open-source Agentic Research Environment (ARE) for astronomy.**
 
-**Current phase** · Offline engineering on synthetic fixtures. The real investigation
-and benchmark are deferred to a separate server campaign. A preliminary archive
-access check produced no detection measurement and counts toward no arm.
+*Put your tokens to work. Help humanity understand the universe.*
+
+Before Discovery helps researchers follow how an AI agent investigates a
+question. In the desktop preview, trace a hypothesis back to its evidence
+and inspect the token cost of each step in a simulated investigation.
+The research harness tracks budgets and saves checkpoints so an agent can
+resume an interrupted experiment.
+
+**Current phase** · The preview uses synthetic data. The real investigation
+and A/B/C benchmark are deferred to a separate server campaign.
+A preliminary archive access check produced no detection measurement and
+counts toward no arm.
 
 ## Desktop app
 
