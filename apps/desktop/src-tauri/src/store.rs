@@ -5,7 +5,10 @@
 use discovery::json::{arr, obj, parse, sha256, Value};
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+#[cfg(windows)]
+use std::os::windows::fs::MetadataExt;
 use std::path::Path;
 
 const STATE: &str = "workspace.json";
@@ -149,27 +152,56 @@ impl Snapshot {
     }
 }
 
+pub fn private_dir() -> DirBuilder {
+    #[cfg(unix)]
+    {
+        let mut builder = DirBuilder::new();
+        builder.mode(0o700);
+        builder
+    }
+    #[cfg(windows)]
+    { DirBuilder::new() } // Inherit the current user's AppData ACL.
+}
+
+#[cfg(windows)]
+#[path = "windows_store.rs"]
+mod windows;
+
 fn lock(root: &Path) -> Result<File, String> {
     if !root.is_absolute() {
         return Err(UNSAFE.into());
     }
-    DirBuilder::new()
+    private_dir()
         .recursive(true)
-        .mode(0o700)
         .create(root)
         .map_err(|_| UNAVAILABLE)?;
     let meta = fs::symlink_metadata(root).map_err(|_| UNAVAILABLE)?;
     if !meta.is_dir() {
         return Err(UNSAFE.into());
     }
+    #[cfg(unix)]
     let dir = File::open(root).map_err(|_| UNAVAILABLE)?;
+    #[cfg(windows)]
+    let dir = {
+        windows::check_attrs(meta.file_attributes())?;
+        windows::open(&root.join(".workspace.lock"), true)?
+    };
     dir.try_lock().map_err(|_| "Workspace busy. Try again.")?;
     Ok(dir)
 }
 
 fn regular(path: &Path) -> Result<Option<fs::Metadata>, String> {
     match fs::symlink_metadata(path) {
-        Ok(meta) if meta.is_file() && meta.nlink() == 1 => Ok(Some(meta)),
+        Ok(meta) if meta.is_file() => {
+            #[cfg(unix)]
+            if meta.nlink() != 1 { return Err(UNSAFE.into()); }
+            #[cfg(windows)]
+            {
+                windows::check_attrs(meta.file_attributes())?;
+                windows::open(path, false)?;
+            }
+            Ok(Some(meta))
+        }
         Ok(_) => Err(UNSAFE.into()),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         Err(_) => Err(UNAVAILABLE.into()),
@@ -184,11 +216,17 @@ fn read_locked(root: &Path) -> Result<Snapshot, String> {
     if meta.len() > MAX_FILE {
         return Err(CORRUPT.into());
     }
-    let file = File::open(path).map_err(|_| UNAVAILABLE)?;
-    let opened = file.metadata().map_err(|_| UNAVAILABLE)?;
-    if (meta.dev(), meta.ino()) != (opened.dev(), opened.ino()) {
-        return Err(UNSAFE.into());
-    }
+    #[cfg(unix)]
+    let file = {
+        let file = File::open(path).map_err(|_| UNAVAILABLE)?;
+        let opened = file.metadata().map_err(|_| UNAVAILABLE)?;
+        if (meta.dev(), meta.ino()) != (opened.dev(), opened.ino()) {
+            return Err(UNSAFE.into());
+        }
+        file
+    };
+    #[cfg(windows)]
+    let file = windows::open(&path, false)?;
     let mut text = String::new();
     let len = file
         .take(MAX_FILE + 1)
@@ -217,7 +255,7 @@ pub fn save(
         profiles,
     };
     next.validate()?;
-    let dir = lock(root)?;
+    let _dir = lock(root)?;
     if read_locked(root)?.revision != expected_revision {
         return Err("Workspace changed. Reload before saving.".into());
     }
@@ -226,24 +264,30 @@ pub fn save(
     if regular(&pending)?.is_some() {
         fs::remove_file(&pending).map_err(|_| UNAVAILABLE)?;
     }
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
+    let mut options = OpenOptions::new();
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options.write(true).create_new(true)
         .open(&pending)
         .map_err(|_| UNAVAILABLE)?;
     file.write_all(next.encode().as_bytes())
         .and_then(|_| file.sync_all())
-        .and_then(|_| fs::rename(pending, root.join(STATE)))
         .map_err(|_| UNAVAILABLE)?;
-    dir.sync_all()
-        .map_err(|_| "Save durability uncertain. Reload before saving.")?;
+    drop(file);
+    #[cfg(unix)]
+    {
+        fs::rename(pending, root.join(STATE)).map_err(|_| UNAVAILABLE)?;
+        _dir.sync_all().map_err(|_| "Save durability uncertain. Reload before saving.")?;
+    }
+    #[cfg(windows)]
+    windows::replace(&pending, &root.join(STATE))?;
     Ok(next)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::fs::symlink;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -256,7 +300,7 @@ mod tests {
             let id = NEXT.fetch_add(1, Ordering::Relaxed);
             let path =
                 std::env::temp_dir().join(format!("bd-store-{}-{id}", std::process::id()));
-            DirBuilder::new().mode(0o700).create(&path).unwrap();
+            private_dir().create(&path).unwrap();
             Self(path)
         }
     }
@@ -296,7 +340,8 @@ mod tests {
         state.revision = 1;
         assert_eq!(saved, state);
         assert_eq!(load(&root).unwrap(), saved);
-        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), if cfg!(windows) { 2 } else { 1 });
+        #[cfg(unix)]
         assert_eq!(fs::metadata(root.join(STATE)).unwrap().mode() & 0o077, 0);
         assert_eq!(persist(&root, &saved).unwrap().revision, 2);
     }
@@ -469,13 +514,19 @@ mod tests {
         let outside = Temp::new();
         let target = outside.0.join("untouched");
         fs::write(&target, "protected").unwrap();
-        let alias = root.0.join("alias");
-        symlink(&outside.0, &alias).unwrap();
-        assert!(load(&alias).is_err());
+        #[cfg(unix)]
+        {
+            let alias = root.0.join("alias");
+            symlink(&outside.0, &alias).unwrap();
+            assert!(load(&alias).is_err());
+        }
         for path in [root.0.join(STATE), root.0.join(PENDING)] {
-            symlink(&target, &path).unwrap();
-            assert!(persist(&root.0, &Snapshot::default()).is_err());
-            fs::remove_file(&path).unwrap();
+            #[cfg(unix)]
+            {
+                symlink(&target, &path).unwrap();
+                assert!(persist(&root.0, &Snapshot::default()).is_err());
+                fs::remove_file(&path).unwrap();
+            }
             fs::hard_link(&target, &path).unwrap();
             assert!(persist(&root.0, &Snapshot::default()).is_err());
             fs::remove_file(&path).unwrap();

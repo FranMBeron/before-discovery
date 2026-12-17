@@ -84,14 +84,18 @@ fn main() {
             // A smoke build always uses a new, private directory. It never opens user notes.
             #[cfg(feature = "smoke")]
             let path = {
-                use std::os::unix::fs::DirBuilderExt;
                 let dir = std::env::temp_dir().join(format!("bd-smoke-{}", std::process::id()));
-                std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+                store::private_dir().create(&dir)?;
                 dir
             };
             app.manage(Root(path));
             let window = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
-                .on_navigation(|url| url.scheme() == "tauri" && url.host_str() == Some("localhost"));
+                .on_navigation(|url| {
+                    let origin = if cfg!(windows) { ("http", Some("tauri.localhost")) }
+                                 else { ("tauri", Some("localhost")) };
+                    (url.scheme(), url.host_str()) == origin && url.port().is_none()
+                        && url.username().is_empty() && url.password().is_none()
+                });
             #[cfg(feature = "smoke")]
             let window = window.on_document_title_changed(|window, title| {
                 if title == "Smoke passed" || title == "Smoke failed" {
