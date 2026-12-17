@@ -93,7 +93,7 @@ function Attempts({ report }: { report: Observation }) {
   </section>
 }
 
-export default function Agents({ limits, open, point }: Link & { limits: Limits }) {
+export default function Agents({ limits, open, point, record }: Link & { limits: Limits, record:(message:string)=>void }) {
   const [arm, setArm] = useState<Arm>('C')
   const { stack, runtime } = capabilities[arm]
   const report = reports[arm]
@@ -103,7 +103,10 @@ export default function Agents({ limits, open, point }: Link & { limits: Limits 
         <h2>Agents <span>Simulation</span></h2>
         <span><Cpu size={14} />Protocol target · GPT-6.3 Astra</span>
       </header>
-      <ArmMatrix selected={arm} choose={setArm} />
+      <ArmMatrix selected={arm} choose={next => {
+          setArm(next)
+          record('Inspected arm ' + next + (reports[next].pending ? ' · usage unknown' : ''))
+        }} />
       <div className="ag-summary">
         <div>
           <strong>Arm {arm}</strong>

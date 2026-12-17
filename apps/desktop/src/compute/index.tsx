@@ -10,7 +10,7 @@ import {
 } from './profiles'
 import './compute.css'
 
-type Props = Link & { profiles: Profile[], save: (profiles: Profile[]) => Promise<void> }
+type Props = Link & { reportDirty:(count:number)=>void, record:(message:string)=>void, profiles: Profile[], save: (profiles: Profile[]) => Promise<void> }
 const slots = {
   local: { title: 'Local', icon: Monitor },
   vps: { title: 'VPS', icon: Server },
@@ -24,7 +24,7 @@ export default function Compute(props: Props) {
   return <Manager {...props} />
 }
 
-function Manager({ profiles, save, open }: Props) {
+function Manager({ profiles, save, open, reportDirty, record }: Props) {
   const [active, setActive] = useState<Kind>('local')
   const [drafts, setDrafts] = useState<Partial<Record<Kind, Draft>>>({})
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
@@ -37,6 +37,17 @@ function Manager({ profiles, save, open }: Props) {
   const { profile, errors } = parseDraft(active, draft)
   const saving = status === 'saving'
   const dirty = Boolean(drafts[active])
+  useEffect(() => {
+    reportDirty(Object.values(drafts).filter(Boolean).length)
+  }, [drafts, reportDirty])
+
+  function check() {
+    if (!checked && profile) {
+      const fits = checkCapacity(profile, task).fits
+      record(slots[active].title + ' · ' + workloads[task].name + (fits ? ' fits' : ' exceeds capacity'))
+    }
+    setChecked(!checked)
+  }
 
   useEffect(() => {
     if (checked) result.current?.scrollIntoView({ block: 'nearest' })
@@ -111,7 +122,7 @@ function Manager({ profiles, save, open }: Props) {
       </div>
 
       <div className="compute-details">
-        <form onSubmit={submit} aria-label="Profile editor">
+        <form id="compute-form" onSubmit={submit} aria-label="Profile editor">
           <fieldset disabled={saving}>
             <legend>{slots[active].title} profile {dirty && <small>Unsaved</small>}</legend>
             {field('label', 'Display label')}
@@ -152,7 +163,7 @@ function Manager({ profiles, save, open }: Props) {
             ? 'Compare ' + (dirty ? 'draft' : 'saved') + ' limits with this workload.'
             : 'Fix the profile to simulate a check.'}</p>
           <div className="compute-actions">
-            <button type="button" disabled={!profile} onClick={() => setChecked(!checked)}>
+            <button type="button" disabled={!profile} onClick={check}>
               {checked ? <RotateCcw size={14} /> : <Play size={14} />}
               {checked ? 'Clear result' : 'Simulate check'}
             </button>

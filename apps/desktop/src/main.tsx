@@ -48,17 +48,20 @@ function Studio({ snapshot, limits, smoke: testing }: Workspace) {
   const busy = useRef(false)
   const main = useRef<HTMLElement>(null)
   const dirty = notes.map((note, i) => saved.notes[i] !== note)
-  const count = dirty.filter(Boolean).length
+  const [profileCount, setProfileCount] = useState(0)
+  const count = dirty.filter(Boolean).length + profileCount
   const narrow = width < 1050
   const { side, chat } = panes(width, left, right, sidebar && !(assistant && narrow), assistant)
   const active = views.find(v => v.id === view)!
 
   function record(text: string, ref = selected.current, destination = view) {
-    setEvents(prev => [...prev.slice(-99), { id:prev.at(-1)!.id + 1, text, view:destination, point:ref }])
+    setEvents(prev => [...prev.slice(-99), { id:prev.at(-1)!.id + 1, text, view:destination, point:ref,
+      file:destination === 'files' ? file : undefined }])
   }
   function open(next: View) {
     setView(next)
     if (narrow) showAssistant(false)
+    if (next === 'viewer' && view !== 'viewer') setReveal(n => n + 1)
     record('Opened ' + views.find(v => v.id === next)!.label, selected.current, next)
     requestAnimationFrame(() => main.current?.focus({ preventScroll:true }))
   }
@@ -104,7 +107,7 @@ function Studio({ snapshot, limits, smoke: testing }: Workspace) {
     ...views.map(({id,label,icon}, i) => ({ label, icon, hint:'⌘' + (i+1), run:() => open(id) })),
     ...documents.map(({name}, i) => ({ label:name, icon:FileText, run:() => { choose(i); open('files') } })),
     ...points.map(p => ({ label:p.id + ' · ' + p.label, icon:Crosshair, run:() => { select(p.id); open('viewer') } })),
-    { label:'Save ' + documents[file].name, icon:Save, hint:'⌘S', run:() => void saveFile().catch(() => {}) },
+    { label:'Save note · ' + documents[file].name, icon:Save, hint:'⌘S', run:() => void saveFile().catch(() => {}) },
     { label:'Toggle sidebar', icon:PanelLeft, hint:'⌘B', run:toggleLeft },
     { label:'Toggle assistant', icon:MessageSquareText, hint:'⌘J', run:toggleRight },
     { label:'Reset layout', icon:Columns3, run:() => {
@@ -127,7 +130,10 @@ function Studio({ snapshot, limits, smoke: testing }: Workspace) {
       else if (palette) return
       else if (k === 'b') toggleLeft()
       else if (k === 'j') toggleRight()
-      else if (k === 's' && view === 'files') void saveFile().catch(() => {})
+      else if (k === 's') {
+        if (view === 'files') void saveFile().catch(() => {})
+        if (view === 'compute') document.querySelector<HTMLFormElement>('#compute-form')?.requestSubmit()
+      }
       else if (/^[1-5]$/.test(k)) open(views[Number(k)-1].id)
       else return
       e.preventDefault()
@@ -171,13 +177,13 @@ function Studio({ snapshot, limits, smoke: testing }: Workspace) {
         <div className="instrument" hidden={view!=='viewer'}><Viewer {...link} reveal={reveal}/></div>
         <div className="instrument" hidden={view!=='graph'}><Graph {...link}/></div>
         <div className="instrument" hidden={view!=='files'}><Editor {...files}/></div>
-        <div className="instrument" hidden={view!=='agents'}><Agents {...link} limits={limits}/></div>
-        <div className="instrument" hidden={view!=='compute'}><Compute {...link} profiles={saved.profiles}
+        <div className="instrument" hidden={view!=='agents'}><Agents {...link} record={text => record(text, point, 'agents')} limits={limits}/></div>
+        <div className="instrument" hidden={view!=='compute'}><Compute {...link} reportDirty={setProfileCount} record={text => record(text, point, 'compute')} profiles={saved.profiles}
           save={profiles => commit({ ...saved, profiles }, 'Saved compute profiles', 'compute')}/></div>
       </main>
       <aside aria-label="Local assistant" hidden={!chat} className="assistant-pane" style={{width:chat}}>
         <Splitter right size={chat} max={Math.min(480,width-side-480)} change={setRight}/>
-        <Assistant {...link} record={record} events={events}/>
+        <Assistant {...link} choose={choose} record={record} events={events}/>
       </aside>
     </div>
     <footer className="statusbar">

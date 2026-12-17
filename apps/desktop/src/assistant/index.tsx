@@ -11,10 +11,11 @@ import {
 import './assistant.css'
 
 type Props = Link & {
+  choose: (index:number) => void
   events: EventItem[]
   record: (text: string, point?: PointId, view?: View) => void
 }
-type Jump = (point: PointId, view: View) => void
+type Jump = (point: PointId, view: View, file?:number) => void
 
 function Timeline({ events, jump }: { events: EventItem[], jump: Jump }) {
   const [query, setQuery] = useState('')
@@ -28,7 +29,7 @@ function Timeline({ events, jump }: { events: EventItem[], jump: Jump }) {
     <ol className="bd-a-feed" aria-label="Workspace events, newest first">
       {matching.map(event =>
         <li key={event.id}>
-          <button onClick={() => jump(event.point, event.view)}>
+          <button onClick={() => jump(event.point, event.view, event.file)}>
             <span className="bd-a-event-meta">
               <span>#{String(event.id).padStart(3, '0')}</span>
               <span>{views[event.view]} · {event.point}</span>
@@ -77,7 +78,7 @@ function Exchange({ turn, jump, retry }: { turn: Turn, jump: Jump, retry?: () =>
   </article>
 }
 
-export default function Assistant({ point, select, open, record, events }: Props) {
+export default function Assistant({ point, select, open, record, events, choose }: Props) {
   const [turns, dispatch] = useReducer(transition, [])
   const [draft, setDraft] = useState('')
   const [tab, setTab] = useState<'chat' | 'timeline'>('chat')
@@ -106,7 +107,8 @@ export default function Assistant({ point, select, open, record, events }: Props
     if (last && chat && feed.current) feed.current.scrollTop = feed.current.scrollHeight
   }, [last, chat])
 
-  function jump(id: PointId, view: View) {
+  function jump(id: PointId, view: View, file?:number) {
+    if (file !== undefined) choose(file)
     select(id)
     open(view)
   }
