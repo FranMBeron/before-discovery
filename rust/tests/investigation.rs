@@ -161,3 +161,41 @@ fn contamination_in_final_checkpoint_prevents_publication() {
     assert_eq!(error, "contaminated private workspace");
     assert!(!root.join("report.json").exists());
 }
+
+#[test]
+fn interrupted_setup_retains_its_hold_but_never_imports_a_foreign_staging_tree() {
+    use std::os::unix::fs::DirBuilderExt;
+
+    let dir = Scratch::new();
+    let root = dir.root();
+    let cancel = AtomicBool::new(false);
+    let channel = TestChannel { cwd: &dir.0, calls: Cell::new(0) };
+    let mut controls = Controls::new(&cancel).with_fixture(&channel, include_bytes!("investigation.rs")).unwrap();
+    let pin = prepare_with(&root, 913, false, "survey", &controls).unwrap();
+    let manifest = document(&root.join("manifest.json"));
+    let session = manifest["assignments"][0]["session"].as_str().unwrap();
+    let stage = root.join("private").join(format!(".{session}.staging"));
+    let halt = |phase: &str, index: usize, kind: &str| {
+        if (phase, index, kind) == ("claimed", 0, "setup") {
+            fs::DirBuilder::new().mode(0o700).create(&stage).unwrap();
+            fs::DirBuilder::new().mode(0o700).create(stage.join("home")).unwrap();
+            cancel.store(true, Ordering::Release);
+        }
+    };
+    controls.checkpoint = &halt;
+    let report = execute(&root, &pin, Mode::Run, &controls).unwrap();
+    let first = &report["trials"][0];
+    assert_eq!(first["accounting"]["outstanding"]["kind"].as_str(), Some("setup"));
+    assert!(first["accounting"]["total_cost"].is_null());
+    assert!(!root.join("private").join(session).exists());
+
+    cancel.store(false, Ordering::Release);
+    controls.deny_dispatch = true;
+    fs::write(stage.join("home/foreign"), b"unexpected").unwrap();
+    assert_eq!(execute(&root, &pin, Mode::Verify, &controls).unwrap_err(),
+               "invalid staged private workspace");
+    fs::remove_file(stage.join("home/foreign")).unwrap();
+    assert_eq!(execute(&root, &pin, Mode::Resume, &controls).unwrap(), report);
+    assert!(stage.is_dir() && !root.join("private").join(session).exists());
+    assert_eq!(channel.calls.get(), 0);
+}
