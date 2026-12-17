@@ -7,6 +7,70 @@ windows. All eight native participants confirmed active by 20:49:46.
 Only generated software fixtures are in scope. The Python inventory at
 `0838926` and its four reference traces are read-only.
 
+## Final handoff · 21:45:52 ART · 8/8 offline gates passed
+
+Two independent clean exports of `c72d9408e2a7d8de6bf811e691f17c9163800840`
+completed at 21:32:56 and 21:45:47 ART. Each used 190 committed files with
+inventory SHA-256 `70862f01806f1c924fd21e887e1afe43f6f2f47318c70d9b0ff615af1eb56ed1`.
+Only this engineering record changed after the exported revision. All seven
+peers finished their assignments and independent reviews. Verification
+finished early within the authorized window.
+
+| Gate | Owner / reviewer | Changes | Executed evidence | Scope and remaining risks |
+|---|---|---|---|---|
+| 1 · PASS | Integrator / Differential | 19327cd 50dbe9f 92fc7d7 e102367 | 5 JSON, 2 native bridge, 5 external controller tests. Release CLI seed 317 matched four sealed reopens byte for byte. Each export passed all 5 Python bridge tests. | Native orchestration. Isolated Python regenerates, measures and scores synthetic fields. Needs the pinned sources and local interpreter |
+| 2 · PASS | Policy / Integrator | 1e44fb6 | 10 module and 6 public tests. Both strategies responded to opposite evidence. C-only typed plans, revision, abandonment, stopping, abstention and turn limits. | Two deterministic policies |
+| 3 · PASS | Evidence / Policy | 619aee9 | 9 module and 7 public tests. Checked stale, edited, retired and foreign evidence, changed versions, bounded views and mixed numeric types. | Trusts the caller's external manifest pin |
+| 4 · PASS | Budget / Evidence | 1f5982f | 10 module and 3 public tests. Seven ceilings, exact exhaustion, cancellation, linked retries, unknown holds and idempotent billing. | CPU and RSS sampled. Abrupt death can lose time since the last sample |
+| 5 · PASS | Journal / Budget, Integrator / Journal | c254f8e e102367 | 14 module and 1 public test. Reversed intent rejected, partial writes interrupted, duplicate descriptor regression and forced provider exit. Reopened twice without dispatch. | Coordinated replacement of all local authorities requires an independent witness |
+| 6 · PASS | Provider / Journal | 9adce0b | 13 module and 3 public tests. Multi-turn identity and settings, malformed and partial I/O, usage, timeouts, cancellation, overflow and cleanup. | Fake child only. Custom callbacks need cooperative cancellation |
+| 7 · PASS | Observer / Provider | 9b5cca0 16fec57 88ae542 | 12 module and 7 public tests. Six orders, equal private inputs, A raw, identical B/C tools, only C runtime, blind scoring, missingness, costs and paired contrasts. | Workspaces share an OS user |
+| 8 · PASS | Differential / Observer, Integrator | 09b4fb4 c72d940 | 8 comparator checks and 72/72 native matches in each export. All four normalized digests matched between exports. | Equivalence covers these generated cases and the documented host-counter rules |
+
+**Reproduction.** Use [the offline toolchain instructions](rust/README.md)
+and [the comparison rules](rust/differential/README.md). The integration
+commands below ran serially. Both clean exports independently repeated
+the debug build and 107 Rust tests. Each also ran 8 differential tests
+and 5 bridge tests. No test was ignored in either native profile.
+
+```sh
+cargo build --locked --offline
+cargo test --locked --offline
+cargo build --locked --offline --release
+cargo test --locked --offline --release
+python3 -ISB rust/differential/export.py --toolchain "$BIN"
+python3 -ISB rust/differential/export.py --toolchain "$BIN"
+git diff --check a3ece61 HEAD
+git diff --check
+```
+
+| Integrated execution | Counts | Elapsed |
+|---|---|---|
+| Checkout debug / release | 107/107 in each profile | 112.41 / 108.59 s for tests |
+| Python system before / after | 528 discovered, 43 optional skips each | 187.913 / 171.195 s |
+| Python venv before / after | 528/528 each | 211.574 / 208.451 s |
+| Export 1, 21:20:30–21:32:56 | 107 + 8 + 5 tests, 72 matches | 12 min 26 s |
+| Export 2, 21:32:56–21:45:47 | 107 + 8 + 5 tests, 72 matches | 12 min 50.85 s |
+
+Each export validated 852 grants, 10 forced exits, 8 sealed resumes and
+8 independent verifications **per implementation**. The comparator checked
+actions, state, receipts, charges, fault handling, verdicts, replay and paired
+statistics. It rejected 36 normalized mutations and 32 raw corruptions per
+implementation and export. No unexplained mismatch remained. The following
+seconds measure fixture dispatch and interruption recovery. They exclude
+prepare, verification and comparison. They are not performance estimates.
+
+| Cycle | Matches in each export | Grants | Python 1 / 2 (s) | Rust 1 / 2 (s) | Normalized SHA-256 in both |
+|---|---:|---:|---|---|---|
+| 101-normal | 18/18 | 258 | 33.428 / 37.706 | 64.433 / 92.353 | `9c8b7e432c5d991c1c4342082ad7399267c600209aa8918d1d10584e6ac07101` |
+| 101-faulted | 18/18 | 163 | 24.412 / 25.169 | 47.155 / 47.545 | `85442b3451b6e598479949abd7cab91b4479b143c1018fd243050a9f013adfad` |
+| 202-normal | 18/18 | 264 | 38.324 / 36.636 | 70.388 / 67.653 | `5498380ec55e191326c2cc0b97d786e85b71fe47d2e53be8645a0b558f58ab7a` |
+| 202-faulted | 18/18 | 167 | 26.451 / 25.360 | 50.501 / 49.924 | `65d4d9930c157d82f301aeae4c0fad3baf74fc7df45889cb54243ff6bf4f4d3b` |
+
+The oracle inventory and reference traces are unchanged. All work stayed
+local on the harness branch. No live readiness or scientific claim follows
+from these software checks.
+
 ## First clean integrated export · 21:32:56 ART · c72d940
 
 | Gates | Owner / reviewer | Command and timing | Result and risk |
