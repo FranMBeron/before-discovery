@@ -1,5 +1,31 @@
 # Desktop engineering record · 17 December 2026
 
+## 12:49 ART · Desktop opening
+
+Local revision `1a3e65e` adds the black opening screen, vector bD monogram,
+three moving star layers and one 2.3-second orbit. Loading starts immediately.
+Click, Enter or Escape skips the orbit. Reduced motion skips it automatically.
+The workspace appears only after a valid read. A failed read shows the retry
+screen immediately. No new packages, permissions or persistent state.
+
+From `apps/desktop`, run `make verify` and `make app` with the existing caches
+and toolchain below. The opening was verified using the individual targets
+and `npm test`. All 51 Node tests, 12 Chromium workflow groups and 13 Rust
+tests in each of debug and release passed. Both native smoke builds passed
+startup, restart and IPC checks. Chromium caught a detached trail during
+development. The regression now checks the tip against the planet center,
+along with star drift, automatic handoff, a delayed read, Escape, reduced
+motion and corrupt data. Inspect the generated `.smoke/opening.png`.
+
+The rebuilt app passed `codesign --verify --deep --strict`. Executable SHA-256
+`5d0191e26fe69f14ad32071032219d8ae0399dab5cfd05aca111dc2f4fc1ce39`.
+The root regression commands below passed before and after the UI change
+for system Python (528 tests, 43 optional skips) and the venv (528 tests,
+no skips). The final preview had 18 assignments and a new temporary demo
+replayed identically. Verification covers this Mac and synthetic data only.
+
+## Original desktop sprint
+
 ART (UTC−03). T3 start 11:56:11, first Mac clock 11:56:17, integration
 reserve 13:14:11–13:26:11. This window supersedes earlier sprints.
 Base harness-abc 096e9413be6d13fb58d31acc966cbdc86b26e702.
